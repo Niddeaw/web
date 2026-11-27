@@ -1,0 +1,217 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>ระบบประเมิน MBTI | WRK System</title>
+    <script src="core_head.js"></script>
+    <script src="config.js"></script>
+    <script src="mbti_data.js"></script>
+    <link rel="stylesheet" href="style.css">
+    <link rel="stylesheet" href="dashboard.css">
+</head>
+<body class="text-slate-800 min-h-screen opacity-0 transition-opacity duration-500" id="mainBody">
+    <div class="d-app">
+        <aside class="d-sidebar" id="dSidebar"></aside>
+        <div class="d-overlay" id="dOverlay" onclick="toggleSidebar(false)"></div>
+        <main class="d-main" id="dMain">
+            <header class="d-topbar" id="dTopbar"></header>
+
+            <div style="padding:0 0 12px;" class="max-w-screen-2xl mx-auto space-y-5 px-4 mt-4">
+
+                <!-- Filter Bar (Admin) -->
+                <div id="adminFilterSection" class="hidden glass rounded-2xl p-4">
+                    <div class="flex flex-col md:flex-row items-start md:items-center gap-3 flex-wrap">
+                        <div class="flex-1 min-w-[240px]">
+                            <label class="text-xs font-bold text-slate-500 mb-1 block">
+                                <i class="fa-solid fa-filter text-indigo-500 mr-1"></i> เลือกห้องเรียน
+                            </label>
+                            <select id="sel-classroom" class="w-full border border-slate-200 rounded-xl px-3 py-2 text-sm">
+                                <option value="">-- ทั้งหมด --</option>
+                            </select>
+                        </div>
+                        <div id="adviserDisplay" class="hidden items-center gap-2 px-4 py-2 bg-slate-50 border rounded-xl text-sm">
+                            <i class="fas fa-chalkboard-user text-indigo-500"></i>
+                            <span class="text-slate-400 font-bold">ครูที่ปรึกษา:</span>
+                            <span id="adviserNames" class="font-bold text-slate-700">-</span>
+                        </div>
+                        <button onclick="exportExcel()" class="bg-emerald-600 hover:bg-emerald-700 text-white px-4 py-2 rounded-xl font-bold text-sm flex items-center gap-2 shadow-sm">
+                            <i class="fas fa-file-excel"></i> ส่งออก Excel
+                        </button>
+                    </div>
+                </div>
+
+                <!-- Teacher Bar -->
+                <div id="teacherActionBar" class="hidden glass rounded-2xl p-4 flex gap-2 flex-wrap items-center">
+                    <span class="text-xs font-bold text-slate-400 uppercase tracking-widest flex-1">
+                        <i class="fa-solid fa-chalkboard-user text-indigo-500 mr-1"></i> มุมมองครูที่ปรึกษา
+                    </span>
+                    <button onclick="exportExcel()" class="bg-emerald-600 hover:bg-emerald-700 text-white px-4 py-2 rounded-xl font-bold text-sm flex items-center gap-2 shadow-sm">
+                        <i class="fas fa-file-excel"></i> ส่งออก Excel
+                    </button>
+                </div>
+
+                <!-- Stats + Charts -->
+                <div id="stat-cards" class="space-y-6"></div>
+
+                <!-- Results Table -->
+                <div class="glass rounded-3xl shadow-xl overflow-hidden">
+                    <div class="p-5 border-b border-slate-100 flex justify-between items-center">
+                        <h2 class="font-bold text-slate-800 flex items-center gap-2">
+                            <i class="fas fa-brain text-indigo-600"></i> ผลการประเมิน MBTI รายบุคคล
+                        </h2>
+                    </div>
+                    <div class="p-4 overflow-x-auto">
+                        <table id="mbti-table" class="w-full display nowrap" style="width:100%">
+                            <thead>
+                                <tr>
+                                    <th>ห้อง</th>
+                                    <th>เลขที่</th>
+                                    <th>เลขประจำตัว</th>
+                                    <th>ชื่อ-สกุล</th>
+                                    <th>E/I</th>
+                                    <th>S/N</th>
+                                    <th>T/F</th>
+                                    <th>J/P</th>
+                                    <th>ประเภท</th>
+                                    <th>วันที่ประเมิน</th>
+                                    <th>จัดการ</th>
+                                </tr>
+                            </thead>
+                            <tbody id="mbti-tbody"></tbody>
+                        </table>
+                    </div>
+                </div>
+            </div>
+        </main>
+    </div>
+
+    <!-- ========== Settings Modal ========== -->
+    <div id="settings-modal" class="fixed inset-0 z-50 hidden items-start justify-center p-4 pt-20">
+        <div class="absolute inset-0 bg-slate-900/60 backdrop-blur-sm" onclick="closeSettings()"></div>
+        <div class="relative bg-white rounded-3xl shadow-2xl z-10 w-full max-w-2xl">
+            <div class="bg-gradient-to-r from-indigo-700 to-purple-700 text-white px-6 py-4 rounded-t-3xl flex justify-between">
+                <h3 class="font-bold text-lg"><i class="fas fa-gear"></i> ตั้งค่าระบบ MBTI</h3>
+                <button onclick="closeSettings()"><i class="fas fa-times"></i></button>
+            </div>
+            <div class="p-6 space-y-4">
+                <div>
+                    <label class="text-xs font-bold text-slate-500">เวลาหน่วงต่อข้อ (วินาที)</label>
+                    <div class="flex gap-2 mt-1">
+                        <input type="number" id="set-delay" min="0" max="60" value="8" class="flex-1 border rounded-xl px-4 py-2">
+                        <span class="self-center">วินาที</span>
+                    </div>
+                </div>
+                <div class="flex justify-between items-center bg-slate-50 p-4 rounded-2xl">
+                    <div>
+                        <p class="font-bold">เปิดใช้งานระบบประเมิน MBTI</p>
+                        <p class="text-xs text-slate-500">ปิดเมื่อต้องการระงับการทำแบบประเมิน</p>
+                    </div>
+                    <label class="relative inline-flex items-center cursor-pointer">
+                        <input type="checkbox" id="set-active" checked class="sr-only peer">
+                        <div class="w-11 h-6 bg-slate-300 rounded-full peer-checked:bg-indigo-600 peer-checked:after:translate-x-full after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:rounded-full after:h-5 after:w-5 after:transition-all"></div>
+                    </label>
+                </div>
+            </div>
+            <div class="px-6 py-4 border-t flex justify-end gap-3 bg-slate-50 rounded-b-3xl">
+                <button onclick="closeSettings()" class="px-5 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 font-bold">ยกเลิก</button>
+                <button onclick="saveSettings()" class="px-6 py-2 rounded-xl bg-indigo-600 text-white font-bold">บันทึก</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- ========== Student List Modal (Assessed / Not Assessed) ========== -->
+    <div id="student-list-modal" class="fixed inset-0 z-50 hidden items-center justify-center p-4">
+        <div class="absolute inset-0 bg-slate-900/60 backdrop-blur-sm" onclick="closeStudentListModal()"></div>
+        <div class="relative bg-white rounded-3xl shadow-2xl w-full max-w-4xl max-h-[90vh] flex flex-col">
+            <div id="student-list-header" class="text-white px-6 py-4 rounded-t-3xl flex justify-between flex-shrink-0">
+                <div>
+                    <p class="text-xs font-bold uppercase tracking-widest opacity-70">รายชื่อนักเรียน</p>
+                    <p class="font-bold text-xl" id="slm-title">-</p>
+                    <p class="text-sm opacity-80 mt-0.5" id="slm-subtitle">-</p>
+                </div>
+                <button onclick="closeStudentListModal()" class="h-8 w-8 rounded-xl bg-white/20 hover:bg-white/30 flex items-center justify-center flex-shrink-0">
+                    <i class="fas fa-times text-sm"></i>
+                </button>
+            </div>
+            <div class="overflow-y-auto p-4 flex-1">
+                <table class="w-full text-sm">
+                    <thead class="sticky top-0 bg-slate-50">
+                        <tr class="text-xs text-slate-500 border-b-2 border-slate-200">
+                            <th class="text-left py-2 px-2">#</th>
+                            <th class="text-left py-2 px-2">ห้อง</th>
+                            <th class="text-center py-2 px-2">เลขที่</th>
+                            <th class="text-left py-2 px-2">เลขประจำตัว</th>
+                            <th class="text-left py-2 px-2">ชื่อ-สกุล</th>
+                        </tr>
+                    </thead>
+                    <tbody id="slm-tbody"></tbody>
+                </table>
+            </div>
+        </div>
+    </div>
+
+    <!-- ========== View Result Modal ========== -->
+    <div id="view-result-modal" class="fixed inset-0 z-[60] hidden items-center justify-center p-4">
+        <div class="absolute inset-0 bg-slate-900/60 backdrop-blur-sm" onclick="closeViewModal()"></div>
+        <div class="relative bg-white rounded-3xl shadow-2xl w-full max-w-lg max-h-[90vh] flex flex-col">
+            <div class="text-white px-6 py-4 rounded-t-3xl flex justify-between items-start flex-shrink-0" id="vr-header">
+                <div>
+                    <p class="text-xs font-bold uppercase tracking-widest opacity-70">ผลการประเมิน MBTI</p>
+                    <p class="font-bold text-lg" id="vr-name">-</p>
+                    <p class="text-sm opacity-80" id="vr-room">-</p>
+                </div>
+                <button onclick="closeViewModal()" class="h-8 w-8 rounded-xl bg-white/20 hover:bg-white/30 flex items-center justify-center">
+                    <i class="fas fa-times text-sm"></i>
+                </button>
+            </div>
+            <div class="overflow-y-auto p-5 flex-1" id="vr-body"></div>
+        </div>
+    </div>
+
+    <!-- Scripts -->
+    <script src="https://cdn.jsdelivr.net/npm/dompurify@3.1.6/dist/purify.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+    <script src="dashboard_extras.js"></script>
+    <script src="dashboard_ui.js"></script>
+    <script src="dashboard_sidebar.js"></script>
+    <script src="dashboard_charts.js"></script>
+    <script src="mbti_teacher.js"></script>
+
+    <script>
+        const MODULE_KEY = 'mbti';
+        const MODULE_NAME = 'ระบบประเมิน MBTI';
+
+        function getMBTIFallbackConfig() {
+            return {
+                brand: { logo: 'https://i.ibb.co/94wLv5v/WRK-PNG-200px.png', name: 'WRK MBTI', subtitle: 'ระบบประเมิน MBTI' },
+                mainMenuTitle: 'เมนูหลัก', mainMenuCollapsible: false,
+                mainMenu: [{ id: 'nav-home', icon: 'fa-house', label: 'หน้าหลัก', href: 'index.html' }],
+                showAllDepartments: false, departmentsTitle: '', departments: [],
+                moduleMenus: [{
+                    title: 'แบบประเมิน MBTI', sectionId: 'sec-mbti', collapsible: false, defaultOpen: true,
+                    items: [
+                        { id: 'nav-1', icon: 'fa-chart-pie', label: 'แดชบอร์ด', onclick: "switchTab('dashboard')" }
+                    ]
+                }],
+                footerMenuTitle: 'การตั้งค่า', footerCollapsible: false,
+                footerMenu: [{ id: 'btn-settings', icon: 'fa-gear', label: 'ตั้งค่าระบบ', onclick: 'openSettings()',
+                    roles: ['super_admin'] }],
+                logoutItem: { icon: 'fa-power-off', label: 'ออกจากระบบ', onclick: 'logout()', class: 'logout' },
+                facebook: { href: 'https://www.facebook.com/WRKOfficial', icon: 'fa-brands fa-facebook', label: 'ติดตามเพจโรงเรียน' }
+            };
+        }
+
+        initModuleSidebar({
+            moduleKey: MODULE_KEY,
+            pageTitle: MODULE_NAME,
+            activeId: 'nav-1',
+            topbarButtons: [
+                { id: 'btn-settings', icon: 'fa-solid fa-gear', label: 'ตั้งค่า', onclick: 'openSettings()',
+                  class: 'hidden d-btn-mode settings', title: 'ตั้งค่าระบบ MBTI' }
+            ],
+            fallbackConfig: getMBTIFallbackConfig()
+        });
+    </script>
+</body>
+</html>
