@@ -14,24 +14,33 @@ let delaySeconds = MBTI_DELAY_DEFAULT;
 const _OPP = { E:'I', I:'E', S:'N', N:'S', T:'F', F:'T', J:'P', P:'J' };
 
 window.addEventListener('load', async () => {
-    Swal.fire({ title: 'กำลังเตรียมระบบ...', didOpen: () => Swal.showLoading(), allowOutsideClick: false });
+    // ใช้หน้า loading ในเพจ ไม่ใช้ Swal บล็อกจอ
+    const loadingEl = document.getElementById('view-loading');
+    const showLoadingMessage = (msg, icon = 'fa-circle-info', color = 'text-slate-400') => {
+        loadingEl.innerHTML = `<i class="fas ${icon} text-4xl ${color} mb-4"></i><p class="text-slate-500">${msg}</p>`;
+    };
     try {
-        const { data: { session } } = await db.auth.getSession();
+        const { data: { session } } = await db.auth.getSession();   // อ่านจาก local จึงเร็ว
         if (!session) throw new Error('No session');
         const sidFromEmail = session.user.email.split('@')[0];
 
-        const { data: si } = await db.from('core_school_info').select('*').single();
+        // ขั้นที่ 1: ข้อมูลโรงเรียน + ข้อมูลนักเรียน โหลดพร้อมกัน
+        const [siRes, stdRes] = await Promise.all([
+            db.from('core_school_info').select('*').single(),
+            db.from('core_students')
+                .select('id, prefix, first_name, last_name, student_id_card, student_enrollments(classroom_id, student_number, academic_year, semester)')
+                .eq('student_id_card', sidFromEmail).single()
+        ]);
+        const si  = siRes.data;
+        const std = stdRes.data;
+        if (!si) throw new Error('ไม่พบข้อมูลการตั้งค่าโรงเรียน');
+        if (stdRes.error || !std) throw new Error('ไม่พบข้อมูลนักเรียน');
         schoolInfo = si;
-
-        const { data: std, error: stdError } = await db.from('core_students')
-            .select('*, student_enrollments(classroom_id, student_number, academic_year, semester)')
-            .eq('student_id_card', sidFromEmail).single();
-        if (stdError || !std) throw new Error('ไม่พบข้อมูลนักเรียน');
         currentStudent = std;
 
         // ✅ หา classroom_id ตามปีการศึกษา/ภาคเรียนปัจจุบันจากการตั้งค่าระบบ (ถ้าไม่พบใช้รายการล่าสุด)
-        const curYear = Number(si?.current_academic_year);
-        const curSem  = Number(si?.current_semester || 1);
+        const curYear = Number(si.current_academic_year);
+        const curSem  = Number(si.current_semester || 1);
         const enrolls = (std.student_enrollments || []).slice().sort((a,b) => {
             if (Number(a.academic_year) !== Number(b.academic_year)) return Number(b.academic_year) - Number(a.academic_year);
             return (b.semester || 0) - (a.semester || 0);
@@ -44,55 +53,45 @@ window.addEventListener('load', async () => {
         document.getElementById('std-name').textContent =
             `${std.prefix || ''}${std.first_name} ${std.last_name}`;
 
-        // ✅ โหลด setting
-        if (si) {
-            const { data: setting } = await db.from('mbti_settings')
-                .select('*')
-                .eq('academic_year', Number(si.current_academic_year))
-                .maybeSingle();
-            if (setting) {
-                if (setting.is_active === false) {
-                    Swal.close();
-                    return Swal.fire('ปิดใช้งาน', 'ระบบแบบประเมินปิดชั่วคราว', 'info');
-                }
-                delaySeconds = Number(setting.delay_seconds) || MBTI_DELAY_DEFAULT;
+        // ขั้นที่ 2: ตั้งค่าระบบ + ผลประเมินเดิม + แบบร่าง โหลดพร้อมกัน
+        const ay = String(si.current_academic_year);
+        const [settingRes, existingRes, draftRes] = await Promise.all([
+            db.from('mbti_settings').select('delay_seconds, is_active')
+                .eq('academic_year', Number(si.current_academic_year)).maybeSingle(),
+            db.from('mbti_assessments').select('*')
+                .eq('student_id', std.id).eq('academic_year', ay).maybeSingle(),
+            db.from('mbti_drafts').select('answers, current_question')
+                .eq('student_id', std.id).eq('academic_year', ay).maybeSingle()
+        ]);
+
+        const setting = settingRes.data;
+        if (setting) {
+            if (setting.is_active === false) {
+                showLoadingMessage('ระบบแบบประเมินปิดชั่วคราว');
+                return Swal.fire('ปิดใช้งาน', 'ระบบแบบประเมินปิดชั่วคราว', 'info');
             }
+            delaySeconds = Number(setting.delay_seconds) || MBTI_DELAY_DEFAULT;
         }
 
-        // ✅ ตรวจว่ามีผลแล้วหรือยัง
-        const existing = await checkExistingResult();
-        if (existing) { Swal.close(); showResult(existing); return; }
+        // ✅ มีผลแล้ว → แสดงผลเลย
+        if (existingRes.data) { showResult(existingRes.data); return; }
 
-        // ✅ โหลด draft
-        const { data: draft } = await db.from('mbti_drafts')
-            .select('*')
-            .eq('student_id', currentStudent.id)
-            .eq('academic_year', String(si.current_academic_year))
-            .maybeSingle();
+        // ✅ ใช้แบบร่างที่บันทึกไว้
+        const draft = draftRes.data;
         if (draft?.answers) {
             answers = draft.answers;
             currentQ = draft.current_question || 1;
         }
 
-        document.getElementById('view-loading').classList.add('hidden');
+        loadingEl.classList.add('hidden');
         document.getElementById('view-assessment').classList.remove('hidden');
         renderQuestion();
-        Swal.close();
     } catch (err) {
         console.error(err);
+        showLoadingMessage('โหลดข้อมูลไม่สำเร็จ', 'fa-triangle-exclamation', 'text-rose-400');
         Swal.fire('เกิดข้อผิดพลาด', err.message, 'error');
     }
 });
-
-async function checkExistingResult() {
-    if (!currentStudent || !schoolInfo) return null;
-    const { data } = await db.from('mbti_assessments')
-        .select('*')
-        .eq('student_id', currentStudent.id)
-        .eq('academic_year', String(schoolInfo.current_academic_year))
-        .maybeSingle();
-    return data || null;
-}
 
 function renderQuestion() {
     const q = MBTI_QUESTIONS[currentQ - 1];
@@ -156,7 +155,7 @@ function selectChoice(val) {
         btn.classList.toggle('active', parseInt(btn.dataset.val) === val);
     });
     if (canProceed) enableNext();
-    saveDraft();
+    scheduleDraft();
 }
 
 function prevQuestion() {
@@ -175,7 +174,14 @@ async function nextQuestion() {
     if (currentQ === 60) { await submitAssessment(); return; }
     currentQ++;
     renderQuestion();
+    clearTimeout(draftTimer);
     saveDraft();
+}
+
+let draftTimer = null;
+function scheduleDraft() {
+    clearTimeout(draftTimer);
+    draftTimer = setTimeout(saveDraft, 600);   // รวมการเลือกถี่ๆ เป็นการบันทึกครั้งเดียว
 }
 
 async function saveDraft() {
@@ -190,6 +196,7 @@ async function saveDraft() {
 }
 
 async function submitAssessment() {
+    clearTimeout(draftTimer);   // กันแบบร่างที่ค้างอยู่เขียนทับหลังส่งผลแล้ว
     const answered = Object.keys(answers).filter(k => answers[k] > 0).length;
     if (answered < 60) {
         return Swal.fire('ยังไม่ครบ', `ตอบแล้ว ${answered}/60 ข้อ`, 'warning');
@@ -237,6 +244,8 @@ async function submitAssessment() {
 }
 
 function showResult(data) {
+    // เตรียมไลบรารี PDF ล่วงหน้าตอนว่าง เพื่อให้กดพิมพ์แล้วเร็ว
+    (window.requestIdleCallback || (f => setTimeout(f, 1500)))(() => ensureHtml2pdf().catch(() => {}));
     document.getElementById('view-loading').classList.add('hidden');
     document.getElementById('view-assessment').classList.add('hidden');
     document.getElementById('view-result').classList.remove('hidden');
@@ -289,9 +298,25 @@ function showResult(data) {
     if (typeof Confetti !== 'undefined') Confetti.success();
 }
 
+// โหลดตัวสร้าง PDF เมื่อจำเป็นเท่านั้น (ไม่โหลดตอนเปิดหน้า)
+let _pdfLibPromise = null;
+function ensureHtml2pdf() {
+    if (typeof html2pdf !== 'undefined') return Promise.resolve();
+    if (_pdfLibPromise) return _pdfLibPromise;
+    _pdfLibPromise = new Promise((resolve, reject) => {
+        const el = document.createElement('script');
+        el.src = 'https://cdnjs.cloudflare.com/ajax/libs/html2pdf.js/0.12.1/html2pdf.bundle.min.js';
+        el.onload = resolve;
+        el.onerror = () => { _pdfLibPromise = null; reject(new Error('โหลดตัวสร้าง PDF ไม่สำเร็จ')); };
+        document.head.appendChild(el);
+    });
+    return _pdfLibPromise;
+}
+
 async function printResult() {
     Swal.fire({ title: 'กำลังสร้าง PDF...', allowOutsideClick: false, didOpen: () => Swal.showLoading() });
     try {
+        await ensureHtml2pdf();
         const { data: assessment, error } = await db.from('mbti_assessments')
             .select('*')
             .eq('student_id', currentStudent.id)

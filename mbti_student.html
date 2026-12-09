@@ -2,8 +2,29 @@
 <!DOCTYPE html>
 <html lang="th">
 <head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>ประเมิน MBTI | WRK System</title>
-    <script src="core_head.js"></script>
+    <link rel="preconnect" href="https://i.ibb.co" crossorigin>
+    <!-- หน้านักเรียนใช้ชุดสคริปต์แบบเบา (แทน core_head.js ที่โหลดไลบรารีของแดชบอร์ด ~40 ไฟล์) -->
+    <meta name="theme-color" content="#2588e8">
+    <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link rel="icon" href="https://i.ibb.co/94wLv5v/WRK-PNG-200px.png">
+    <link href="https://fonts.googleapis.com/css2?family=Anuphan:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.7.2/css/all.min.css">
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script>
+      tailwind.config = {
+        darkMode: 'class',
+        theme: { extend: {
+          colors: { primary: { 50:'#eef2ff', 100:'#e0e7ff', 500:'#11e8e0', 600:'#25d8f5', 700:'#6ac4f6' } },
+          fontFamily: { sans: ['Anuphan', 'sans-serif'] }
+        } }
+      }
+    </script>
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+    <script src="https://cdn.jsdelivr.net/npm/sweetalert2@11"></script>
     <script src="config.js"></script>
     <script src="mbti_data.js"></script>
     <link rel="stylesheet" href="style.css">
@@ -23,7 +44,7 @@
 
     <nav class="glass sticky top-0 z-40 border-b border-white/60 shadow-sm px-4 py-3 flex justify-between items-center">
         <div class="flex items-center gap-3">
-            <img src="https://i.ibb.co/94wLv5v/WRK-PNG-200px.png" class="h-10">
+            <img src="https://i.ibb.co/94wLv5v/WRK-PNG-200px.png" class="h-10" decoding="async" alt="WRK">
             <div>
                 <p class="font-bold text-indigo-900 text-base leading-tight">แบบประเมิน MBTI</p>
                 <p class="text-[10px] text-slate-400 font-bold uppercase tracking-widest">60 ข้อ · 4 มิติ</p>
