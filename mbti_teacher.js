@@ -166,6 +166,18 @@ async function loadClassrooms() {
 // ============================================================
 // DATA
 // ============================================================
+// ดึงข้อมูลทีละหน้า (Supabase จำกัด 1,000 แถว/คำขอ)
+async function fetchAllRows(buildQuery, pageSize = 1000) {
+    const rows = [];
+    for (let from = 0; ; from += pageSize) {
+        const { data, error } = await buildQuery().range(from, from + pageSize - 1);
+        if (error) throw error;
+        rows.push(...(data || []));
+        if (!data || data.length < pageSize) break;
+    }
+    return rows;
+}
+
 async function loadData() {
     Swal.fire({ title: 'กำลังโหลด...', allowOutsideClick: false, didOpen: () => Swal.showLoading() });
     try {
@@ -173,34 +185,47 @@ async function loadData() {
         let roomIds = selectedClassroomIds;
         if (!roomIds && !canViewAll) roomIds = allClassrooms.map(c => c.id);
 
-        // 1) enrollments
-        let enrQ = db.from('student_enrollments')
-            .select('student_id, student_number, classroom_id, academic_year, semester, core_students(id, prefix, first_name, last_name, student_id_card), core_classrooms(id, grade_level, room_number)')
-            .eq('academic_year', ay)
-            .order('semester', { ascending: true });
+        // ภาคเรียนปัจจุบันจากการตั้งค่าระบบ (core_school_info)
+        const sem = Number(schoolInfo?.current_semester || 1);
 
-        if (roomIds && roomIds.length > 0) enrQ = enrQ.in('classroom_id', roomIds);
-        else if (roomIds === null && !canViewAll) enrQ = enrQ.in('classroom_id', allClassrooms.map(c => c.id) || ['00000000-0000-0000-0000-000000000000']);
+        // 1) enrollments — ยึดห้องเรียนของปีการศึกษาปัจจุบัน (core_classrooms.academic_year)
+        //    ไม่กรองด้วย student_enrollments.academic_year เพราะข้อมูลเก่าบางแถวเป็น NULL
+        //    (แบ่งหน้าเพื่อเลี่ยงลิมิต 1,000 แถว)
+        const scopeRoomIds = (roomIds && roomIds.length > 0) ? roomIds : allClassrooms.map(c => c.id);
+        const enrolls = scopeRoomIds.length === 0 ? [] : await fetchAllRows(() =>
+            db.from('student_enrollments')
+                .select('student_id, student_number, classroom_id, academic_year, semester, core_students(id, prefix, first_name, last_name, student_id_card), core_classrooms(id, grade_level, room_number)')
+                .in('classroom_id', scopeRoomIds)
+                .order('classroom_id').order('student_number').order('student_id')
+        );
 
-        const { data: enrolls } = await enrQ;
-
-        // Dedupe by student_id (เอาเทอมแรกสุด)
-        const seen = new Set();
-        const uniqueEnrolls = (enrolls || []).filter(e => {
-            if (seen.has(e.student_id)) return false;
-            seen.add(e.student_id);
-            return true;
+        // นักเรียน 1 คน เลือก 1 แถว: เทอมปัจจุบันก่อน, ถ้าไม่มีใช้เทอมล่าสุดที่ไม่เกินเทอมปัจจุบัน
+        const rank = e => {
+            const sm = Number(e.semester);
+            if (sm === sem) return 1000;
+            return sm < sem ? sm : -1;
+        };
+        const best = new Map();
+        enrolls.forEach(e => {
+            const cur = best.get(e.student_id);
+            if (!cur || rank(e) > rank(cur)) best.set(e.student_id, e);
         });
+        const uniqueEnrolls = [...best.values()].sort((a, b) =>
+            (a.classroom_id || '').localeCompare(b.classroom_id || '') ||
+            (Number(a.student_number) || 0) - (Number(b.student_number) || 0));
 
-        // 2) assessments
-        let asQ = db.from('mbti_assessments')
-            .select('*')
-            .eq('academic_year', ay);
-
-        if (roomIds && roomIds.length > 0) asQ = asQ.in('classroom_id', roomIds);
-        else if (roomIds === null && !canViewAll) asQ = asQ.in('classroom_id', allClassrooms.map(c => c.id) || ['00000000-0000-0000-0000-000000000000']);
-
-        const { data: assessments } = await asQ;
+        // 2) assessments (ผลประเมินเป็นรายปีการศึกษา — ไม่กรองด้วยห้อง เพราะนักเรียนอาจย้ายห้องระหว่างเทอม)
+        const studentIds = uniqueEnrolls.map(e => e.student_id);
+        const assessments = [];
+        for (let i = 0; i < studentIds.length; i += 200) {
+            const chunk = studentIds.slice(i, i + 200);
+            const { data, error } = await db.from('mbti_assessments')
+                .select('*')
+                .eq('academic_year', ay)
+                .in('student_id', chunk);
+            if (error) throw error;
+            assessments.push(...(data || []));
+        }
 
         const asMap = {};
         (assessments || []).forEach(a => { asMap[a.student_id] = a; });

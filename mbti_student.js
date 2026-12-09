@@ -29,11 +29,16 @@ window.addEventListener('load', async () => {
         if (stdError || !std) throw new Error('ไม่พบข้อมูลนักเรียน');
         currentStudent = std;
 
-        // ✅ หา classroom_id ล่าสุดของนักเรียน
-        const enroll = (std.student_enrollments || []).sort((a,b) => {
-            if (a.academic_year !== b.academic_year) return b.academic_year - a.academic_year;
+        // ✅ หา classroom_id ตามปีการศึกษา/ภาคเรียนปัจจุบันจากการตั้งค่าระบบ (ถ้าไม่พบใช้รายการล่าสุด)
+        const curYear = Number(si?.current_academic_year);
+        const curSem  = Number(si?.current_semester || 1);
+        const enrolls = (std.student_enrollments || []).slice().sort((a,b) => {
+            if (Number(a.academic_year) !== Number(b.academic_year)) return Number(b.academic_year) - Number(a.academic_year);
             return (b.semester || 0) - (a.semester || 0);
-        })[0];
+        });
+        const enroll = enrolls.find(e => Number(e.academic_year) === curYear && Number(e.semester) === curSem)
+                    || enrolls.find(e => Number(e.academic_year) === curYear)
+                    || enrolls[0];
         currentClassroomId = enroll?.classroom_id || null;
 
         document.getElementById('std-name').textContent =
@@ -196,6 +201,7 @@ async function submitAssessment() {
             .select('classroom_id')
             .eq('student_id', currentStudent.id)
             .order('academic_year', { ascending: false })
+            .order('semester', { ascending: false })
             .limit(1).maybeSingle();
         if (!enr?.classroom_id) {
             return Swal.fire('ไม่พบข้อมูลห้องเรียน', 'กรุณาติดต่อครูที่ปรึกษา', 'error');
@@ -308,7 +314,9 @@ async function printResult() {
             const { data: enr } = await db.from('student_enrollments')
                 .select('student_number')
                 .eq('student_id', currentStudent.id)
-                .eq('classroom_id', assessment.classroom_id).maybeSingle();
+                .eq('classroom_id', assessment.classroom_id)
+                .order('semester', { ascending: false })
+                .limit(1).maybeSingle();
             if (enr) studentNumber = enr.student_number || '';
         }
 
