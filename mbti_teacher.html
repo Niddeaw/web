@@ -7,8 +7,19 @@
     <script src="core_head.js"></script>
     <script src="config.js"></script>
     <script src="mbti_data.js"></script>
+    <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
     <link rel="stylesheet" href="style.css">
     <link rel="stylesheet" href="dashboard.css">
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/tom-select@2.3.1/dist/css/tom-select.css">
+    <style>
+        /* Tom Select ให้เข้ากับดีไซน์เดิม */
+        #adminFilterSection .ts-wrapper { width: 100%; }
+        #adminFilterSection .ts-control { border-radius: .75rem; border-color: #e2e8f0; padding: .5rem .75rem; min-height: 40px; font-size: .875rem; box-shadow: none; }
+        #adminFilterSection .ts-wrapper.focus .ts-control { border-color: #6366f1; box-shadow: 0 0 0 3px rgba(99,102,241,.15); }
+        .ts-dropdown { z-index: 1000; border-radius: .75rem; font-size: .875rem; margin-top: 4px; box-shadow: 0 10px 25px rgba(15,23,42,.12); }
+        .ts-dropdown .ts-dropdown-content { max-height: 320px; }
+        .ts-dropdown .active { background: #eef2ff; color: #4338ca; }
+    </style>
 </head>
 <body class="text-slate-800 min-h-screen opacity-0 transition-opacity duration-500" id="mainBody">
     <div class="d-app">
@@ -26,9 +37,7 @@
                             <label class="text-xs font-bold text-slate-500 mb-1 block">
                                 <i class="fa-solid fa-filter text-indigo-500 mr-1"></i> เลือกห้องเรียน
                             </label>
-                            <select id="sel-classroom" class="w-full border border-slate-200 rounded-xl px-3 py-2 text-sm">
-                                <option value="">-- ทั้งหมด --</option>
-                            </select>
+                            <select id="sel-classroom" autocomplete="off"></select>
                         </div>
                         <div id="adviserDisplay" class="hidden items-center gap-2 px-4 py-2 bg-slate-50 border rounded-xl text-sm">
                             <i class="fas fa-chalkboard-user text-indigo-500"></i>
@@ -170,13 +179,15 @@
     </div>
 
     <!-- Scripts -->
-    <script src="https://cdn.jsdelivr.net/npm/dompurify@3.1.6/dist/purify.min.js"></script>
-    <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
-    <script src="dashboard_extras.js"></script>
-    <script src="dashboard_ui.js"></script>
-    <script src="dashboard_sidebar.js"></script>
-    <script src="dashboard_charts.js"></script>
-    <script src="mbti_teacher.js"></script>
+    <!-- defer: โหลดคู่ขนานโดยไม่บล็อกการแสดงผล และรันตามลำดับก่อน DOMContentLoaded -->
+    <script defer src="https://cdn.jsdelivr.net/npm/dompurify@3.1.6/dist/purify.min.js"></script>
+    <script defer src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+    <script defer src="https://cdn.jsdelivr.net/npm/tom-select@2.3.1/dist/js/tom-select.complete.min.js"></script>
+    <script defer src="dashboard_extras.js"></script>
+    <script defer src="dashboard_ui.js"></script>
+    <script defer src="dashboard_sidebar.js"></script>
+    <script defer src="dashboard_charts.js"></script>
+    <script defer src="mbti_teacher.js"></script>
 
     <script>
         const MODULE_KEY = 'mbti';
@@ -202,15 +213,18 @@
             };
         }
 
-        initModuleSidebar({
-            moduleKey: MODULE_KEY,
-            pageTitle: MODULE_NAME,
-            activeId: 'nav-1',
-            topbarButtons: [
-                { id: 'btn-settings', icon: 'fa-solid fa-gear', label: 'ตั้งค่า', onclick: 'openSettings()',
-                  class: 'hidden d-btn-mode settings', title: 'ตั้งค่าระบบ MBTI' }
-            ],
-            fallbackConfig: getMBTIFallbackConfig()
+        // dashboard_sidebar.js เป็น defer จึงเรียกหลัง DOM พร้อม (สคริปต์ defer รันเสร็จก่อนเหตุการณ์นี้)
+        document.addEventListener('DOMContentLoaded', () => {
+            initModuleSidebar({
+                moduleKey: MODULE_KEY,
+                pageTitle: MODULE_NAME,
+                activeId: 'nav-1',
+                topbarButtons: [
+                    { id: 'btn-settings', icon: 'fa-solid fa-gear', label: 'ตั้งค่า', onclick: 'openSettings()',
+                      class: 'hidden d-btn-mode settings', title: 'ตั้งค่าระบบ MBTI' }
+                ],
+                fallbackConfig: getMBTIFallbackConfig()
+            });
         });
     </script>
 </body>

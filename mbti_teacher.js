@@ -25,6 +25,13 @@ let doughnutCharts = { EI: null, SN: null, TF: null, JP: null };
 // INIT
 // ============================================================
 window.addEventListener('load', async () => {
+    let revealed = false;
+    const reveal = () => {
+        if (revealed) return;
+        revealed = true;
+        if (typeof restoreSidebarCollapse === 'function') restoreSidebarCollapse();
+        document.getElementById('mainBody')?.classList.replace('opacity-0', 'opacity-100');
+    };
     try {
         const allowedRoles = ['super_admin','admin','director','deputy','teacher'];
         const result = await checkSessionAndRole(MODULE_ID, allowedRoles);
@@ -54,39 +61,66 @@ window.addEventListener('load', async () => {
             btnSettings.classList.toggle('flex', canSettings);
         }
 
-        const { data: si } = await db.from('core_school_info').select('*').single();
+        // แสดงหน้าเพจทันที (โครงหน้า + skeleton) ไม่รอข้อมูลทั้งหมด
+        showSkeleton();
+        reveal();
+
+        const { data: si, error: siErr } = await db.from('core_school_info').select('*').single();
+        if (siErr) throw siErr;
         schoolInfo = si;
 
-        // โหลด setting เริ่มต้น
-        if (si) {
-            const { data: s } = await db.from('mbti_settings')
-                .select('*')
-                .eq('academic_year', Number(si.current_academic_year))
-                .maybeSingle();
-            if (s) {
-                const dEl = document.getElementById('set-delay');
-                const aEl = document.getElementById('set-active');
-                if (dEl) dEl.value = s.delay_seconds || 8;
-                if (aEl) aEl.checked = s.is_active !== false;
-            }
-        }
-
-        await loadClassrooms();
+        // โหลดค่าตั้งค่า (ไม่บล็อกหน้า) ขนานกับรายการห้องเรียน
+        const settingsP = loadSettingsIntoModal();
+        await Promise.all([loadClassrooms(), settingsP]);
         await loadData();
 
-        await logUserAction('เข้าสู่ระบบบริหาร MBTI', MODULE_ID);
+        // บันทึก log แบบไม่รอผล
+        Promise.resolve(logUserAction('เข้าสู่ระบบบริหาร MBTI', MODULE_ID)).catch(() => {});
     } catch (err) {
         console.error(err);
         Swal.fire('เกิดข้อผิดพลาด', err.message, 'error');
     } finally {
-        if (typeof restoreSidebarCollapse === 'function') restoreSidebarCollapse();
-        document.getElementById('mainBody')?.classList.replace('opacity-0', 'opacity-100');
+        reveal();
     }
 });
+
+async function loadSettingsIntoModal() {
+    try {
+        if (!schoolInfo) return;
+        const { data: s } = await db.from('mbti_settings')
+            .select('delay_seconds, is_active')
+            .eq('academic_year', Number(schoolInfo.current_academic_year))
+            .maybeSingle();
+        if (s) {
+            const dEl = document.getElementById('set-delay');
+            const aEl = document.getElementById('set-active');
+            if (dEl) dEl.value = s.delay_seconds || 8;
+            if (aEl) aEl.checked = s.is_active !== false;
+        }
+    } catch (e) { console.warn('โหลด mbti_settings ไม่สำเร็จ', e); }
+}
+
+function esc(v) {
+    return String(v ?? '').replace(/[&<>"']/g, ch => ({ '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;' }[ch]));
+}
+
+function showSkeleton() {
+    const c = document.getElementById('stat-cards');
+    if (!c) return;
+    c.innerHTML = `<div class="grid grid-cols-1 sm:grid-cols-3 gap-4">${
+        [1,2,3].map(() => `<div class="glass rounded-2xl p-6 shadow-sm animate-pulse">
+            <div class="h-3 w-28 bg-slate-200 rounded mb-4"></div>
+            <div class="h-9 w-16 bg-slate-200 rounded"></div></div>`).join('')
+    }</div>`;
+}
 
 // ============================================================
 // CLASSROOMS
 // ============================================================
+let roomSelect = null;        // อินสแตนซ์ Tom Select
+let classroomMap = {};         // id -> classroom
+let masterResults = [];        // ข้อมูลทั้งหมดที่โหลดมา (ก่อนกรองห้อง)
+
 async function loadClassrooms() {
     const ay = String(schoolInfo?.current_academic_year);
 
@@ -99,105 +133,165 @@ async function loadClassrooms() {
         q = q.or(`adviser_id_1.eq.${currentUserId},adviser_id_2.eq.${currentUserId}`);
     }
 
-    const { data } = await q;
+    const { data, error } = await q;
+    if (error) throw error;
     allClassrooms = data || [];
+    classroomMap = Object.fromEntries(allClassrooms.map(c => [c.id, c]));
 
     if (!canViewAll) {
         // teacher mode
         document.getElementById('adminFilterSection').classList.add('hidden');
         document.getElementById('teacherActionBar').classList.remove('hidden');
         selectedClassroomIds = allClassrooms.map(c => c.id);
-    } else {
-        // admin mode
-        document.getElementById('adminFilterSection').classList.remove('hidden');
-        document.getElementById('teacherActionBar').classList.add('hidden');
-
-        // Group classrooms by grade/room (รวมซ้ำ)
-        const grouped = new Map();
-        for (const c of allClassrooms) {
-            const key = `${c.grade_level}/${c.room_number}`;
-            if (!grouped.has(key)) {
-                grouped.set(key, {
-                    key,
-                    label: `ม.${c.grade_level}/${c.room_number}`,
-                    ids: [],
-                    adviser: null
-                });
-            }
-            const g = grouped.get(key);
-            g.ids.push(c.id);
-            if (!g.adviser) {
-                const names = [];
-                if (c.core_personnel_1) names.push(`${c.core_personnel_1.prefix||''}${c.core_personnel_1.first_name} ${c.core_personnel_1.last_name}`);
-                if (c.core_personnel_2) names.push(`${c.core_personnel_2.prefix||''}${c.core_personnel_2.first_name} ${c.core_personnel_2.last_name}`);
-                if (names.length) g.adviser = names.join(' / ');
-            }
-        }
-
-        const rooms = Array.from(grouped.values());
-        window._classroomGroups = Object.fromEntries(rooms.map(r => [r.key, r]));
-
-        const sel = document.getElementById('sel-classroom');
-        sel.innerHTML = '<option value="">-- ทั้งหมด --</option>' +
-            rooms.map(r => `<option value="${r.key}">${r.label}</option>`).join('');
-
-        sel.onchange = () => {
-            const grp = sel.value ? window._classroomGroups[sel.value] : null;
-            selectedClassroomIds = grp ? grp.ids : null;
-
-            const advDiv = document.getElementById('adviserDisplay');
-            const advName = document.getElementById('adviserNames');
-            if (grp?.adviser) {
-                advName.textContent = grp.adviser;
-                advDiv.classList.remove('hidden');
-                advDiv.classList.add('flex');
-            } else {
-                advDiv.classList.add('hidden');
-                advDiv.classList.remove('flex');
-            }
-
-            loadData();
-        };
-
-        selectedClassroomIds = null; // ทั้งหมด
+        return;
     }
+
+    // admin mode
+    document.getElementById('adminFilterSection').classList.remove('hidden');
+    document.getElementById('teacherActionBar').classList.add('hidden');
+
+    // Group classrooms by grade/room (รวมซ้ำ)
+    const grouped = new Map();
+    for (const c of allClassrooms) {
+        const key = `${c.grade_level}/${c.room_number}`;
+        if (!grouped.has(key)) {
+            grouped.set(key, { key, label: `ม.${c.grade_level}/${c.room_number}`, ids: [], adviser: null });
+        }
+        const g = grouped.get(key);
+        g.ids.push(c.id);
+        if (!g.adviser) {
+            const names = [];
+            if (c.core_personnel_1) names.push(`${c.core_personnel_1.prefix||''}${c.core_personnel_1.first_name} ${c.core_personnel_1.last_name}`);
+            if (c.core_personnel_2) names.push(`${c.core_personnel_2.prefix||''}${c.core_personnel_2.first_name} ${c.core_personnel_2.last_name}`);
+            if (names.length) g.adviser = names.join(' / ');
+        }
+    }
+
+    const rooms = Array.from(grouped.values());
+    window._classroomGroups = Object.fromEntries(rooms.map(r => [r.key, r]));
+    selectedClassroomIds = null; // ทั้งหมด
+
+    const sel = document.getElementById('sel-classroom');
+    // ตัวเลือก: พิมพ์ "2/10", "2-10" หรือ "210" ก็ค้นเจอ
+    const options = [{ value: '', text: '-- ทั้งหมด --', search: 'ทั้งหมด all' }].concat(
+        rooms.map(r => ({
+            value: r.key,
+            text: r.label,
+            search: `${r.key} ${r.key.replace('/', '-')} ${r.key.replace('/', '')}`
+        }))
+    );
+
+    if (typeof TomSelect !== 'undefined') {
+        if (roomSelect) roomSelect.destroy();
+        roomSelect = new TomSelect(sel, {
+            options,
+            items: [''],
+            valueField: 'value',
+            labelField: 'text',
+            searchField: ['text', 'search'],
+            sortField: [{ field: '$order' }],     // คงลำดับห้องเดิมตอนกรอง
+            allowEmptyOption: true,
+            create: false,
+            maxOptions: null,                     // แสดงครบทุกห้อง
+            selectOnTab: true,
+            dropdownParent: 'body',
+            placeholder: 'พิมพ์เลขห้อง เช่น 2/10',
+            render: { no_results: () => '<div class="no-results">ไม่พบห้องที่ค้นหา</div>' },
+            onChange: onRoomChange
+        });
+    } else {
+        // สำรอง: ถ้าโหลด Tom Select ไม่ได้ ใช้ select ปกติ
+        sel.innerHTML = options.map(o => `<option value="${esc(o.value)}">${esc(o.text)}</option>`).join('');
+        sel.onchange = () => onRoomChange(sel.value);
+    }
+}
+
+function onRoomChange(value) {
+    const grp = value ? window._classroomGroups?.[value] : null;
+    selectedClassroomIds = grp ? grp.ids : null;
+
+    const advDiv = document.getElementById('adviserDisplay');
+    const advName = document.getElementById('adviserNames');
+    if (grp?.adviser) {
+        advName.textContent = grp.adviser;
+        advDiv.classList.remove('hidden');
+        advDiv.classList.add('flex');
+    } else {
+        advDiv.classList.add('hidden');
+        advDiv.classList.remove('flex');
+    }
+
+    applyRoomFilter();   // กรองจากข้อมูลที่โหลดไว้แล้ว ไม่ต้องดึงฐานข้อมูลใหม่
 }
 
 // ============================================================
 // DATA
 // ============================================================
-// ดึงข้อมูลทีละหน้า (Supabase จำกัด 1,000 แถว/คำขอ)
-async function fetchAllRows(buildQuery, pageSize = 1000) {
-    const rows = [];
-    for (let from = 0; ; from += pageSize) {
-        const { data, error } = await buildQuery().range(from, from + pageSize - 1);
-        if (error) throw error;
-        rows.push(...(data || []));
-        if (!data || data.length < pageSize) break;
+// ดึงข้อมูลแบบแบ่งหน้า: หน้าแรกขอจำนวนรวม แล้วดึงหน้าที่เหลือพร้อมกัน (Supabase จำกัด 1,000 แถว/คำขอ)
+// build(withCount) ต้องคืน query builder ที่ยังไม่ await
+async function fetchAllRows(build, pageSize = 1000) {
+    const first = await build(true).range(0, pageSize - 1);
+    if (first.error) throw first.error;
+    const rows = first.data || [];
+    const total = first.count ?? rows.length;
+    if (total <= rows.length) return rows;
+
+    const step = rows.length;               // เผื่อเซิร์ฟเวอร์จำกัดแถวต่ำกว่า pageSize
+    const jobs = [];
+    for (let from = step; from < total; from += step) {
+        jobs.push(build(false).range(from, from + step - 1));
+    }
+    const rest = await Promise.all(jobs);
+    for (const r of rest) {
+        if (r.error) throw r.error;
+        rows.push(...(r.data || []));
     }
     return rows;
 }
 
+const ASSESS_COLS = 'student_id, result_type, completed_at, score_e, score_i, score_s, score_n, score_t, score_f, score_j, score_p';
+
 async function loadData() {
-    Swal.fire({ title: 'กำลังโหลด...', allowOutsideClick: false, didOpen: () => Swal.showLoading() });
+    showSkeleton();
     try {
-        const ay = String(schoolInfo?.current_academic_year);
-        let roomIds = selectedClassroomIds;
-        if (!roomIds && !canViewAll) roomIds = allClassrooms.map(c => c.id);
-
-        // ภาคเรียนปัจจุบันจากการตั้งค่าระบบ (core_school_info)
+        const ay  = String(schoolInfo?.current_academic_year);
         const sem = Number(schoolInfo?.current_semester || 1);
+        const roomIds = allClassrooms.map(c => c.id);
 
-        // 1) enrollments — ยึดห้องเรียนของปีการศึกษาปัจจุบัน (core_classrooms.academic_year)
-        //    ไม่กรองด้วย student_enrollments.academic_year เพราะข้อมูลเก่าบางแถวเป็น NULL
-        //    (แบ่งหน้าเพื่อเลี่ยงลิมิต 1,000 แถว)
-        const scopeRoomIds = (roomIds && roomIds.length > 0) ? roomIds : allClassrooms.map(c => c.id);
-        const enrolls = scopeRoomIds.length === 0 ? [] : await fetchAllRows(() =>
-            db.from('student_enrollments')
-                .select('student_id, student_number, classroom_id, academic_year, semester, core_students(id, prefix, first_name, last_name, student_id_card), core_classrooms(id, grade_level, room_number)')
-                .in('classroom_id', scopeRoomIds)
-                .order('classroom_id').order('student_number').order('student_id')
-        );
+        if (roomIds.length === 0) {
+            masterResults = [];
+            applyRoomFilter();
+            return;
+        }
+
+        // 1) รายชื่อนักเรียน — ยึดห้องเรียนของปีการศึกษาปัจจุบัน (ข้อมูลห้องมีอยู่แล้ว จึงไม่ต้อง join ซ้ำ)
+        const enrollsP = fetchAllRows(withCount => db.from('student_enrollments')
+            .select('student_id, student_number, classroom_id, semester, core_students(prefix, first_name, last_name, student_id_card)',
+                    withCount ? { count: 'exact' } : undefined)
+            .in('classroom_id', roomIds)
+            .order('classroom_id').order('student_number').order('student_id'));
+
+        // 2) ผลประเมิน — เลือกเฉพาะคอลัมน์ที่ใช้
+        const fetchAssess = (ids) => fetchAllRows(withCount => {
+            let q = db.from('mbti_assessments')
+                .select(ASSESS_COLS, withCount ? { count: 'exact' } : undefined)
+                .eq('academic_year', ay);
+            if (ids) q = q.in('student_id', ids);
+            return q.order('student_id');
+        });
+
+        let enrolls, assessments;
+        if (canViewAll) {
+            // แอดมินดูทุกห้อง: ดึงสองส่วนพร้อมกัน
+            [enrolls, assessments] = await Promise.all([enrollsP, fetchAssess(null)]);
+        } else {
+            // ครูที่ปรึกษา: ดึงผลเฉพาะนักเรียนในห้องตัวเอง
+            enrolls = await enrollsP;
+            const ids = [...new Set(enrolls.map(e => e.student_id))];
+            const parts = [];
+            for (let i = 0; i < ids.length; i += 150) parts.push(fetchAssess(ids.slice(i, i + 150)));
+            assessments = (await Promise.all(parts)).flat();
+        }
 
         // นักเรียน 1 คน เลือก 1 แถว: เทอมปัจจุบันก่อน, ถ้าไม่มีใช้เทอมล่าสุดที่ไม่เกินเทอมปัจจุบัน
         const rank = e => {
@@ -210,47 +304,39 @@ async function loadData() {
             const cur = best.get(e.student_id);
             if (!cur || rank(e) > rank(cur)) best.set(e.student_id, e);
         });
-        const uniqueEnrolls = [...best.values()].sort((a, b) =>
-            (a.classroom_id || '').localeCompare(b.classroom_id || '') ||
-            (Number(a.student_number) || 0) - (Number(b.student_number) || 0));
-
-        // 2) assessments (ผลประเมินเป็นรายปีการศึกษา — ไม่กรองด้วยห้อง เพราะนักเรียนอาจย้ายห้องระหว่างเทอม)
-        const studentIds = uniqueEnrolls.map(e => e.student_id);
-        const assessments = [];
-        for (let i = 0; i < studentIds.length; i += 200) {
-            const chunk = studentIds.slice(i, i + 200);
-            const { data, error } = await db.from('mbti_assessments')
-                .select('*')
-                .eq('academic_year', ay)
-                .in('student_id', chunk);
-            if (error) throw error;
-            assessments.push(...(data || []));
-        }
 
         const asMap = {};
-        (assessments || []).forEach(a => { asMap[a.student_id] = a; });
+        assessments.forEach(a => { asMap[a.student_id] = a; });
 
-        allResults = uniqueEnrolls.map(e => ({
-            enrollment: e,
-            mbti: asMap[e.student_id] || null
-        })).sort((a, b) => {
+        masterResults = [...best.values()].map(e => {
+            e.core_classrooms = classroomMap[e.classroom_id] || null;
+            return { enrollment: e, mbti: asMap[e.student_id] || null };
+        }).sort((a, b) => {
             const ca = a.enrollment.core_classrooms;
             const cb = b.enrollment.core_classrooms;
-            if (!ca || !cb) return 0;
-            const va = ca.grade_level * 100 + ca.room_number;
-            const vb = cb.grade_level * 100 + cb.room_number;
+            const va = ca ? Number(ca.grade_level) * 100 + Number(ca.room_number) : 0;
+            const vb = cb ? Number(cb.grade_level) * 100 + Number(cb.room_number) : 0;
             if (va !== vb) return va - vb;
-            return (a.enrollment.student_number || 0) - (b.enrollment.student_number || 0);
+            return (Number(a.enrollment.student_number) || 0) - (Number(b.enrollment.student_number) || 0);
         });
 
-        renderStats();
-        renderTable();
-        Swal.close();
+        applyRoomFilter();
     } catch (err) {
-        Swal.close();
         console.error(err);
         Swal.fire('ผิดพลาด', err.message, 'error');
     }
+}
+
+// กรองตามห้องที่เลือกจากข้อมูลที่โหลดไว้ แล้ววาดสถิติ/ตารางใหม่
+function applyRoomFilter() {
+    if (selectedClassroomIds && selectedClassroomIds.length > 0) {
+        const set = new Set(selectedClassroomIds);
+        allResults = masterResults.filter(r => set.has(r.enrollment.classroom_id));
+    } else {
+        allResults = masterResults;
+    }
+    renderStats();
+    renderTable();
 }
 
 // ============================================================
@@ -395,71 +481,88 @@ function renderStats() {
 // ============================================================
 // TABLE
 // ============================================================
-function renderTable() {
-    if (mbtiTable) { mbtiTable.destroy(); mbtiTable = null; }
-    const tbody = document.getElementById('mbti-tbody');
-    if (!tbody) return;
+const DT_TH = {
+    search: 'ค้นหา:', lengthMenu: 'แสดง _MENU_ แถว',
+    info: 'แสดง _START_ ถึง _END_ จาก _TOTAL_ แถว', infoEmpty: 'แสดง 0 ถึง 0 จาก 0 แถว',
+    infoFiltered: '(กรองข้อมูลจากทั้งหมด _MAX_ แถว)', zeroRecords: 'ไม่พบข้อมูลที่ค้นหา',
+    emptyTable: 'ไม่มีข้อมูล', loadingRecords: 'กำลังโหลด...', processing: 'กำลังประมวลผล...',
+    paginate: { first: 'หน้าแรก', previous: 'ก่อนหน้า', next: 'ถัดไป', last: 'หน้าสุดท้าย' }
+};
 
-    let html = '';
-    allResults.forEach((r, idx) => {
-        const e = r.enrollment;
-        const std = e.core_students;
-        const cls = e.core_classrooms;
-        const name = `${std?.prefix || ''}${std?.first_name || ''} ${std?.last_name || ''}`.trim();
-        const room = cls ? `ม.${cls.grade_level}/${cls.room_number}` : '-';
-        const a = r.mbti;
+function buildRow(r) {
+    const e = r.enrollment;
+    const std = e.core_students;
+    const cls = e.core_classrooms;
+    const a = r.mbti;
+    const name = `${std?.prefix || ''}${std?.first_name || ''} ${std?.last_name || ''}`.trim();
 
-        let dimCells = '-', typeCell = '<span class="text-slate-400 text-xs">ยังไม่ประเมิน</span>', dateCell = '-';
-        if (a) {
-            const dim = MBTI_DIMENSIONS.map(d => {
-                const L = a[`score_${d.left.toLowerCase()}`] || 0;
-                const R = a[`score_${d.right.toLowerCase()}`] || 0;
-                const total = L + R;
-                const Lpct = total > 0 ? Math.round(L/total*100) : 50;
-                return `<span class="text-xs">${d.left}${Lpct}%</span>`;
-            });
-            dimCells = dim.map(c => `<td class="text-center">${c}</td>`).join('');
+    const row = {
+        room: cls ? `ม.${cls.grade_level}/${cls.room_number}` : '-',
+        roomSort: cls ? Number(cls.grade_level) * 100 + Number(cls.room_number) : 0,
+        num: Number(e.student_number) || 0,
+        sid: std?.student_id_card || '-',
+        name: esc(name),
+        dims: ['-', '-', '-', '-'],
+        type: '<span class="text-slate-400 text-xs">ยังไม่ประเมิน</span>',
+        date: '-', dateSort: 0, actions: ''
+    };
 
-            const t = MBTI_TYPES[a.result_type];
-            typeCell = `<span class="inline-block px-2 py-1 rounded-lg font-bold text-xs"
-                style="background:${(t?.color||'#6366f1')}20; color:${t?.color||'#6366f1'}">${a.result_type}</span>`;
-            dateCell = a.completed_at ? new Date(a.completed_at).toLocaleDateString('th-TH') : '-';
-        } else {
-            dimCells = ['E/I','S/N','T/F','J/P'].map(() => '<td class="text-center text-slate-300">-</td>').join('');
+    if (a) {
+        row.dims = MBTI_DIMENSIONS.map(d => {
+            const L = a[`score_${d.left.toLowerCase()}`] || 0;
+            const R = a[`score_${d.right.toLowerCase()}`] || 0;
+            const total = L + R;
+            const Lpct = total > 0 ? Math.round(L / total * 100) : 50;
+            return `<span class="text-xs">${d.left}${Lpct}%</span>`;
+        });
+        const t = MBTI_TYPES[a.result_type];
+        const color = t?.color || '#6366f1';
+        row.type = `<span class="inline-block px-2 py-1 rounded-lg font-bold text-xs" style="background:${color}20; color:${color}">${esc(a.result_type)}</span>`;
+        if (a.completed_at) {
+            row.date = new Date(a.completed_at).toLocaleDateString('th-TH');
+            row.dateSort = new Date(a.completed_at).getTime();
         }
-
-        const resetBtn = canReset && a
-            ? `<button onclick="resetAssessment('${e.student_id}','${std?.first_name || ''} ${std?.last_name || ''}')"
-                    class="text-xs px-2 py-1 rounded-lg bg-rose-50 text-rose-600 hover:bg-rose-100 font-bold">
-                    <i class="fas fa-rotate-left"></i> รีเซ็ต
-               </button>`
+        const sid = esc(e.student_id);
+        const viewBtn = `<button onclick="viewResult('${sid}')" class="text-xs px-2 py-1 rounded-lg bg-indigo-50 text-indigo-600 hover:bg-indigo-100 font-bold"><i class="fas fa-eye"></i> ดู</button>`;
+        const resetBtn = canReset
+            ? `<button onclick="resetAssessment('${sid}')" class="text-xs px-2 py-1 rounded-lg bg-rose-50 text-rose-600 hover:bg-rose-100 font-bold"><i class="fas fa-rotate-left"></i> รีเซ็ต</button>`
             : '';
+        row.actions = `<div class="flex gap-1 justify-center">${viewBtn}${resetBtn}</div>`;
+    }
+    return row;
+}
 
-        const viewBtn = a
-            ? `<button onclick="viewResult('${e.student_id}')" class="text-xs px-2 py-1 rounded-lg bg-indigo-50 text-indigo-600 hover:bg-indigo-100 font-bold">
-                    <i class="fas fa-eye"></i> ดู
-               </button>`
-            : '';
+function renderTable() {
+    const rows = allResults.map(buildRow);
 
-        html += `<tr>
-            <td class="text-center text-xs">${room}</td>
-            <td class="text-center text-xs">${e.student_number || '-'}</td>
-            <td class="text-center text-xs">${std?.student_id_card || '-'}</td>
-            <td class="text-left text-xs font-medium">${name}</td>
-            ${dimCells}
-            <td class="text-center">${typeCell}</td>
-            <td class="text-center text-xs">${dateCell}</td>
-            <td class="text-center"><div class="flex gap-1 justify-center">${viewBtn}${resetBtn}</div></td>
-        </tr>`;
-    });
-    tbody.innerHTML = html;
+    // ตารางมีอยู่แล้ว: เปลี่ยนข้อมูลอย่างเดียว (เร็วกว่าสร้างใหม่)
+    if (mbtiTable) {
+        mbtiTable.clear().rows.add(rows).draw();
+        return;
+    }
 
+    const sortOrText = (key) => (d, type, row) => (type === 'sort' || type === 'type') ? row[key] : d;
     mbtiTable = $('#mbti-table').DataTable({
+        data: rows,
+        deferRender: true,           // วาดเฉพาะแถวที่แสดงในหน้านั้น
         pageLength: 25,
         lengthMenu: [10, 25, 50, 100],
         order: [[0, 'asc'], [1, 'asc']],
-        language: { url: 'https://cdn.datatables.net/plug-ins/1.13.7/i18n/th.json' },
-        scrollX: true
+        language: DT_TH,
+        scrollX: true,
+        columns: [
+            { data: 'room', className: 'text-center text-xs', render: sortOrText('roomSort') },
+            { data: 'num',  className: 'text-center text-xs', render: (d, type) => type === 'display' ? (d || '-') : d },
+            { data: 'sid',  className: 'text-center text-xs' },
+            { data: 'name', className: 'text-left text-xs font-medium' },
+            { data: r => r.dims[0], className: 'text-center', orderable: false },
+            { data: r => r.dims[1], className: 'text-center', orderable: false },
+            { data: r => r.dims[2], className: 'text-center', orderable: false },
+            { data: r => r.dims[3], className: 'text-center', orderable: false },
+            { data: 'type', className: 'text-center' },
+            { data: 'date', className: 'text-center text-xs', render: sortOrText('dateSort') },
+            { data: 'actions', className: 'text-center', orderable: false }
+        ]
     });
 }
 
@@ -580,9 +683,13 @@ async function resetAssessment(studentId, studentName) {
     if (!canReset) {
         return Swal.fire('ไม่มีสิทธิ์', 'เฉพาะ Admin/Super Admin เท่านั้น', 'warning');
     }
+    if (!studentName) {
+        const std = masterResults.find(x => x.enrollment.student_id === studentId)?.enrollment.core_students;
+        studentName = `${std?.first_name || ''} ${std?.last_name || ''}`.trim();
+    }
     const { isConfirmed } = await Swal.fire({
         title: 'รีเซ็ตผลการประเมิน?',
-        html: `นักเรียน <b>${studentName}</b><br>จะต้องทำแบบประเมินใหม่ทั้งหมด`,
+        html: `นักเรียน <b>${esc(studentName)}</b><br>จะต้องทำแบบประเมินใหม่ทั้งหมด`,
         icon: 'warning', showCancelButton: true,
         confirmButtonColor: '#dc2626', confirmButtonText: 'รีเซ็ต',
         cancelButtonText: 'ยกเลิก'
@@ -590,12 +697,18 @@ async function resetAssessment(studentId, studentName) {
     if (!isConfirmed) return;
 
     try {
-        await db.from('mbti_assessments').delete().eq('student_id', studentId);
-        await db.from('mbti_drafts').delete().eq('student_id', studentId);
+        const r1 = await db.from('mbti_assessments').delete().eq('student_id', studentId);
+        if (r1.error) throw r1.error;
+        const r2 = await db.from('mbti_drafts').delete().eq('student_id', studentId);
+        if (r2.error) throw r2.error;
         await logUserAction(`รีเซ็ตผล MBTI: ${studentName}`, MODULE_ID);
+
+        // อัปเดตข้อมูลในหน้าทันที ไม่ต้องโหลดทั้งระบบใหม่
+        masterResults.forEach(r => { if (r.enrollment.student_id === studentId) r.mbti = null; });
+        applyRoomFilter();
+
         Swal.fire({ toast: true, position: 'top-end', icon: 'success',
             title: 'รีเซ็ตสำเร็จ', timer: 1500, showConfirmButton: false });
-        await loadData();
     } catch (err) {
         Swal.fire('ผิดพลาด', err.message, 'error');
     }
