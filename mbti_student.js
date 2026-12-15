@@ -370,6 +370,7 @@ function buildMBTIPdfHtml(opts) {
     const si = opts.schoolInfo || {};
     const std = opts.student || {};
     const typeInfo = MBTI_TYPES[a.result_type] || { name: a.result_type, desc: '' };
+    const typeColor = typeInfo.color || '#6366f1';   // สีตามบ้านเดียวกับหน้าจอ
     const fullName = `${std.prefix || ''}${std.first_name} ${std.last_name}`;
     const logoUrl = si.logo_url || 'https://i.ibb.co/94wLv5v/WRK-PNG-200px.png';
     const schoolName = si.school_name || 'โรงเรียน';
@@ -399,7 +400,7 @@ function buildMBTIPdfHtml(opts) {
         * { box-sizing: border-box; margin: 0; padding: 0; }
         body { font-family: Sarabun, Anuphan, sans-serif; padding: 10mm; font-size: 12px; color: #1e293b; }
         .header { border-bottom: 2px solid #312e81; padding-bottom: 8px; margin-bottom: 12px; }
-        .type-badge { display: inline-block; padding: 12px 24px; background: linear-gradient(135deg, #6366f1, #8b5cf6); color: white; border-radius: 12px; font-size: 32px; font-weight: 900; letter-spacing: 2px; }
+        .type-badge { display: inline-block; padding: 12px 24px; background: linear-gradient(135deg, ${typeColor}, ${typeColor}CC); color: white; border-radius: 12px; font-size: 32px; font-weight: 900; letter-spacing: 2px; }
         table { width: 100%; border-collapse: collapse; margin-top: 10px; }
         th, td { border: 1px solid #cbd5e1; padding: 6px 8px; font-size: 11px; }
         th { background: #312e81; color: white; font-size: 10px; }
