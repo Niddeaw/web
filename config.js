@@ -1,6 +1,7 @@
 // ==========================================
 // config.js — ไฟล์ตั้งค่าส่วนกลางของระบบ WRK
 // 🚀 v2.1 OPTIMIZED — ใช้ getSession() แทน getUser()
+// ✅ v2.3 — RoleSync: ตรวจสอบ role จาก DB ทุกครั้ง (แก้ปัญหา Deputy → Admin)
 // ==========================================
 
 const SUPABASE_URL = 'https://scyyqsxbxokripljamzl.supabase.co';
@@ -154,6 +155,30 @@ async function _checkPersonnelStatus(userId) {
     }
 }
 
+// ==========================================
+// ✅ [v2.3] ตรวจสอบ role สดๆ จาก DB (ไม่ผ่าน cache)
+//    แก้ปัญหา: role เปลี่ยนใน DB แต่ sessionStorage ยังเก็บค่าเก่า
+//    เช่น Deputy → แสดงเป็น Admin
+// ==========================================
+async function _checkPersonnelRoleFresh(userId) {
+    try {
+        const { data, error } = await db
+            .from('core_personnel')
+            .select('role')
+            .eq('id', userId)
+            .maybeSingle();
+
+        if (error) {
+            console.warn('[RoleSync] checkPersonnelRole error:', error);
+            return null;
+        }
+        return data?.role || null;
+    } catch (e) {
+        console.error('[RoleSync] checkPersonnelRole exception:', e);
+        return null;
+    }
+}
+
 function clearAuthPersonnelCache() {
     try { sessionStorage.removeItem(_AUTH_PERSONNEL_CACHE_KEY); } catch (e) { }
 }
@@ -196,6 +221,7 @@ async function _isCurrentPageModuleDisabled() {
 // ==========================================
 // 🚀 checkSessionAndRole — ตรวจสอบ session และ role
 //    ✅ v2.2: เพิ่มการ Set Global User/Profile (แก้ปัญหาแจ้งเตือนไม่ขึ้น)
+//    ✅ v2.3: RoleSync — bypass cache, verify role from DB ทุกครั้ง
 // ==========================================
 async function checkSessionAndRole(moduleName = 'system', allowedRoles = null) {
     const t0 = performance.now();
@@ -290,6 +316,22 @@ async function checkSessionAndRole(moduleName = 'system', allowedRoles = null) {
     // ✅ อัปเดตสถานะใน cache ให้ตรงกับค่าสด
     personnel.personnel_status = liveStatus;
 
+    // ==========================================
+    // ✅ [v2.3 NEW] RoleSync — Always verify role from DB
+    //    bypass cache ทั้งหมด: ถ้า role ใน DB ต่างจาก cache → ใช้ค่า DB
+    //    แก้ปัญหา: Deputy → แสดงเป็น Admin เพราะ cache เก่า
+    // ==========================================
+    try {
+        const freshRole = await _checkPersonnelRoleFresh(user.id);
+        if (freshRole && freshRole !== personnel.role) {
+            console.warn(`[RoleSync] Role changed: "${personnel.role}" → "${freshRole}" (using DB)`);
+            personnel.role = freshRole;
+            _writePersonnelCache(user.id, personnel);
+        }
+    } catch (e) {
+        console.warn('[RoleSync] verify error:', e);
+    }
+
     const role = personnel.role;
     const allowed = allowedRoles || WRK_ROLES.ALLOWED;
 
@@ -334,7 +376,7 @@ async function checkSessionAndRole(moduleName = 'system', allowedRoles = null) {
     window.currentProfile = personnel;
     window.currentUser = user;
 
-    console.log(`⚡ [checkSessionAndRole] ${moduleName}: ${Math.round(performance.now() - t0)} ms`);
+    console.log(`⚡ [checkSessionAndRole] ${moduleName}: ${Math.round(performance.now() - t0)} ms (role=${role})`);
 
     return {
         user,
@@ -468,4 +510,30 @@ if (typeof BroadcastChannel !== 'undefined') {
 
 // ✅ Export helper ให้หน้าอื่นเรียกใช้ได้
 window.checkPersonnelStatus = _checkPersonnelStatus;
-console.log('✅ config.js loaded (v2.1 OPTIMIZED — getSession + cache)');
+window.checkPersonnelRoleFresh = _checkPersonnelRoleFresh;
+
+// ==========================================
+// ✅ [v2.3] Auto-load role_permissions_patch.js
+//    โหลดอัตโนมัติทุกหน้า — ไม่ต้องแก้ 20+ ไฟล์
+// ==========================================
+(function autoLoadRolePermissionsPatch() {
+    if (window.__rolePatchAutoLoaded) return;
+    window.__rolePatchAutoLoaded = true;
+
+    const inject = () => {
+        if (document.querySelector('script[data-role-patch]')) return;
+        const s = document.createElement('script');
+        s.src = 'role_permissions_patch.js';
+        s.setAttribute('data-role-patch', '1');
+        s.defer = true;
+        (document.head || document.documentElement).appendChild(s);
+    };
+
+    if (document.readyState === 'loading') {
+        document.addEventListener('DOMContentLoaded', inject, { once: true });
+    } else {
+        inject();
+    }
+})();
+
+console.log('✅ config.js loaded (v2.3 — getSession + cache + RoleSync + auto-patch)');

@@ -1,0 +1,411 @@
+<!DOCTYPE html>
+<html lang="th">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>ระบบนิเทศการสอน | WRK System</title>
+
+    <script src="core_head.js"></script>
+    <script src="config.js"></script>
+
+    <link rel="stylesheet" href="style.css">
+    <link rel="stylesheet" href="dashboard.css">
+
+    <style>
+        .cal-grid { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 4px; }
+        .cal-head { text-align: center; font-size: 12px; font-weight: 700; color: #64748b; padding: 6px 0; }
+        .cal-cell { min-height: 104px; background: #fff; border: 1px solid #e9eef5; border-radius: 10px; padding: 4px; cursor: default; overflow: hidden; }
+        .cal-cell.out { background: #f8fafc; opacity: .55; }
+        .cal-cell.today { border-color: var(--d-primary); box-shadow: 0 0 0 2px rgba(var(--d-primary-rgb), .15); }
+        .cal-cell.can-add { cursor: pointer; }
+        .cal-cell.can-add:hover { background: #f1f7ff; }
+        .cal-day { font-size: 12px; font-weight: 700; color: #475569; margin-bottom: 2px; }
+        .cal-chip { font-size: 11px; line-height: 1.25; padding: 3px 5px; border-radius: 6px; margin-bottom: 2px; cursor: pointer;
+            background: #e2e8f0; color: #334155; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+        .cal-chip.mine { background: #4f46e5; color: #fff; }
+        .cal-chip.me-teacher { background: #e11d48; color: #fff; }
+        .cal-chip.cancelled { text-decoration: line-through; opacity: .5; }
+        .lv-badge { font-size: 11px; font-weight: 800; padding: 2px 10px; border-radius: 999px; white-space: nowrap; }
+        .th-sm th { font-size: 12px; color: #64748b; font-weight: 700; padding: 10px 12px; background: #f8fafc; text-align: left; }
+        .th-sm td { padding: 10px 12px; font-size: 13px; border-top: 1px solid #f1f5f9; vertical-align: top; }
+        .btn-sm { font-size: 12px; font-weight: 700; padding: 5px 10px; border-radius: 8px; transition: background .15s; white-space: nowrap; }
+        @media (max-width: 760px) { .cal-cell { min-height: 64px; } .cal-chip { font-size: 9px; padding: 2px 3px; } }
+    </style>
+</head>
+
+<body class="text-gray-800 min-h-screen opacity-0 transition-opacity duration-500" id="mainBody">
+
+    <div class="d-app">
+        <aside class="d-sidebar" id="dSidebar"></aside>
+        <div class="d-overlay" id="dOverlay" onclick="toggleSidebar(false)"></div>
+
+        <main class="d-main" id="dMain">
+            <header class="d-topbar" id="dTopbar"></header>
+
+            <div style="padding:0 0 12px;" class="space-y-4">
+
+                <!-- ===== แถบเลือกปีการศึกษา/ภาคเรียน ===== -->
+                <div class="glass-panel px-4 py-3 rounded-2xl shadow-sm flex flex-wrap items-center gap-3 text-sm">
+                    <i class="fas fa-calendar-days text-sky-600"></i>
+                    <b>ปีการศึกษา</b>
+                    <input id="fYear" class="border border-slate-300 rounded-lg px-2 py-1 w-24 font-bold text-sky-700 bg-white">
+                    <b>ภาคเรียน</b>
+                    <select id="fTerm" class="border border-slate-300 rounded-lg px-2 py-1 bg-white font-bold">
+                        <option value="1">1</option>
+                        <option value="2">2</option>
+                    </select>
+                    <button onclick="reloadAll(true)" class="btn-sm bg-sky-600 hover:bg-sky-700 text-white"><i class="fas fa-rotate mr-1"></i>โหลดข้อมูล</button>
+                    <span id="roleHint" class="text-xs text-slate-500 ml-auto"></span>
+                </div>
+
+                <!-- ===== แผนการสอนของฉัน (ครู) ===== -->
+                <section id="tab-plans" class="tab-content space-y-4">
+                    <div class="glass-panel p-5 rounded-2xl shadow-sm">
+                        <div class="flex flex-wrap items-center justify-between gap-2 mb-3 border-b border-slate-100 pb-2">
+                            <h3 class="text-lg font-bold text-slate-800 flex items-center gap-2">
+                                <i class="fas fa-file-lines text-sky-600"></i> แผนการสอนของฉัน
+                            </h3>
+                            <button id="btnSubmitPlan" onclick="openPlanModal()" class="btn-sm bg-sky-600 hover:bg-sky-700 text-white"><i class="fas fa-plus mr-1"></i>ส่งแผนการสอน</button>
+                        </div>
+                        <div class="overflow-x-auto"><table class="w-full th-sm"><thead><tr>
+                            <th>ชื่อแผน</th><th>วิชา</th><th>หน่วย</th><th>ชั้น / คาบ</th><th>ครูคู่บัดดี้</th><th>ไฟล์</th><th>ความครบถ้วน</th><th class="text-center">จัดการ</th></tr></thead>
+                            <tbody id="myPlansBody"></tbody></table></div>
+                    </div>
+
+                    <div class="glass-panel p-5 rounded-2xl shadow-sm">
+                        <h3 class="text-lg font-bold text-slate-800 mb-3 border-b border-slate-100 pb-2 flex items-center gap-2">
+                            <i class="fas fa-clipboard-check text-emerald-600"></i> กำหนดการและผลการนิเทศของฉัน
+                        </h3>
+                        <div id="mySchedList" class="space-y-3"></div>
+                    </div>
+
+                    <div class="glass-panel p-5 rounded-2xl shadow-sm" id="buddyBox">
+                        <h3 class="text-lg font-bold text-slate-800 mb-3 border-b border-slate-100 pb-2 flex items-center gap-2">
+                            <i class="fas fa-user-group text-violet-600"></i> แผนของเพื่อนที่เลือกฉันเป็นคู่บัดดี้
+                        </h3>
+                        <div id="buddyList" class="space-y-2 text-sm"></div>
+                    </div>
+                </section>
+
+                <!-- ===== ปฏิทินนิเทศ ===== -->
+                <section id="tab-calendar" class="tab-content hidden">
+                    <div class="glass-panel p-5 rounded-2xl shadow-sm">
+                        <div class="flex flex-wrap items-center gap-2 mb-3">
+                            <h3 class="text-lg font-bold text-slate-800 flex items-center gap-2 mr-auto">
+                                <i class="fas fa-calendar-days text-indigo-600"></i> ปฏิทินนิเทศ
+                            </h3>
+                            <label class="text-xs flex items-center gap-1 cursor-pointer"><input type="checkbox" id="calMine" onchange="renderCalendar()"> เฉพาะของฉัน</label>
+                            <button onclick="calMove(-1)" class="btn-sm bg-slate-100 hover:bg-slate-200"><i class="fas fa-chevron-left"></i></button>
+                            <b id="calLabel" class="min-w-[130px] text-center"></b>
+                            <button onclick="calMove(1)" class="btn-sm bg-slate-100 hover:bg-slate-200"><i class="fas fa-chevron-right"></i></button>
+                            <button onclick="calMove(0)" class="btn-sm bg-slate-100 hover:bg-slate-200">วันนี้</button>
+                        </div>
+                        <div class="text-[11px] text-slate-500 mb-2 flex flex-wrap gap-3">
+                            <span><i class="fas fa-square text-indigo-600"></i> นัดที่ฉันเป็นผู้นิเทศ</span>
+                            <span><i class="fas fa-square text-rose-600"></i> นัดที่ฉันถูกนิเทศ</span>
+                            <span><i class="fas fa-square text-slate-300"></i> นัดอื่น</span>
+                            <span id="calAddHint" class="hidden text-sky-600 font-bold">คลิกช่องวันที่ว่างเพื่อเพิ่มนัดนิเทศ</span>
+                        </div>
+                        <div class="cal-grid" id="calHead"></div>
+                        <div class="cal-grid mt-1" id="calGrid"></div>
+                    </div>
+                </section>
+
+                <!-- ===== งานนิเทศของฉัน (ผู้นิเทศ) ===== -->
+                <section id="tab-myevals" class="tab-content hidden">
+                    <div class="glass-panel p-5 rounded-2xl shadow-sm">
+                        <h3 class="text-lg font-bold text-slate-800 mb-3 border-b border-slate-100 pb-2 flex items-center gap-2">
+                            <i class="fas fa-pen-to-square text-indigo-600"></i> งานนิเทศของฉัน
+                        </h3>
+                        <div class="overflow-x-auto"><table class="w-full th-sm"><thead><tr>
+                            <th>วัน-เวลา</th><th>ครูผู้รับการนิเทศ</th><th>วิชา / เรื่อง</th><th>ห้อง</th><th>สถานะแบบ</th><th class="text-center">จัดการ</th></tr></thead>
+                            <tbody id="myEvalsBody"></tbody></table></div>
+                    </div>
+                </section>
+
+                <!-- ===== ตรวจสอบแผนการสอน (ผอ./รอง/แอดมิน) ===== -->
+                <section id="tab-plansview" class="tab-content hidden">
+                    <div class="glass-panel p-5 rounded-2xl shadow-sm">
+                        <div class="flex flex-wrap items-center gap-2 mb-1">
+                            <h3 class="text-lg font-bold text-slate-800 flex items-center gap-2 mr-auto"><i class="fas fa-folder-open text-orange-500"></i> ตรวจสอบแผนการสอน</h3>
+                            <input id="pvSearch" oninput="renderPlansView()" placeholder="ค้นหาชื่อครู/วิชา" class="border border-slate-300 rounded-lg px-2 py-1 text-sm bg-white">
+                        </div>
+                        <div id="pvScope" class="text-xs text-slate-500 mb-3"></div>
+                        <div class="overflow-x-auto"><table class="w-full th-sm"><thead><tr>
+                            <th>ครู</th><th>กลุ่มสาระฯ</th><th>แผน / วิชา</th><th>ชั้น / คาบ</th><th>ครูคู่บัดดี้</th><th>ไฟล์</th><th>วันนิเทศ</th><th>ความครบถ้วน</th></tr></thead>
+                            <tbody id="pvBody"></tbody></table></div>
+                    </div>
+                </section>
+
+                <!-- ===== จัดการตารางนิเทศ (admin) ===== -->
+                <section id="tab-manage" class="tab-content hidden space-y-4">
+                    <div class="glass-panel p-5 rounded-2xl shadow-sm">
+                        <div class="flex flex-wrap items-center justify-between gap-2 mb-3 border-b border-slate-100 pb-2">
+                            <h3 class="text-lg font-bold text-slate-800 flex items-center gap-2"><i class="fas fa-calendar-plus text-indigo-600"></i> ตารางนิเทศทั้งหมด</h3>
+                            <button onclick="openSchedModal()" class="btn-sm bg-indigo-600 hover:bg-indigo-700 text-white"><i class="fas fa-plus mr-1"></i>เพิ่มนัดนิเทศ</button>
+                        </div>
+                        <div class="overflow-x-auto"><table class="w-full th-sm"><thead><tr>
+                            <th>วัน-เวลา</th><th>ครู</th><th>วิชา</th><th>ห้อง</th><th>ผู้นิเทศ</th><th>สถานะ</th><th class="text-center">จัดการ</th></tr></thead>
+                            <tbody id="manageSchedBody"></tbody></table></div>
+                    </div>
+                    <div class="glass-panel p-5 rounded-2xl shadow-sm">
+                        <div class="flex flex-wrap items-center justify-between gap-2 mb-3 border-b border-slate-100 pb-2">
+                            <h3 class="text-lg font-bold text-slate-800 flex items-center gap-2"><i class="fas fa-folder-open text-sky-600"></i> แผนการสอนทั้งหมด
+                                <span id="planPendingBadge" class="text-[11px] bg-amber-100 text-amber-700 px-2 py-0.5 rounded-full font-bold"></span></h3>
+                            <button onclick="openPlanModal(null,true)" class="btn-sm bg-sky-600 hover:bg-sky-700 text-white"><i class="fas fa-plus mr-1"></i>เพิ่มแผนแทนครู</button>
+                        </div>
+                        <div class="overflow-x-auto"><table class="w-full th-sm"><thead><tr>
+                            <th>ครู</th><th>กลุ่มสาระฯ</th><th>แผน / วิชา</th><th>หน่วย</th><th>ชั้น / คาบ</th><th>ไฟล์</th><th>นัดนิเทศ</th><th class="text-center">จัดการ</th></tr></thead>
+                            <tbody id="manageIPlansBody"></tbody></table></div>
+                    </div>
+                </section>
+
+                <!-- ===== สรุปผล ===== -->
+                <section id="tab-report" class="tab-content hidden space-y-4">
+                    <div class="grid grid-cols-2 md:grid-cols-4 gap-3" id="reportStats"></div>
+                    <div class="glass-panel p-5 rounded-2xl shadow-sm">
+                        <div class="flex flex-wrap items-center gap-2 mb-3 border-b border-slate-100 pb-2">
+                            <h3 class="text-lg font-bold text-slate-800 flex items-center gap-2 mr-auto"><i class="fas fa-chart-column text-emerald-600"></i> สรุปผลการนิเทศ</h3>
+                            <select id="repArea" onchange="renderReport()" class="border border-slate-300 rounded-lg px-2 py-1 text-sm bg-white"><option value="">ทุกกลุ่มสาระฯ</option></select>
+                            <input id="repSearch" oninput="renderReport()" placeholder="ค้นหาชื่อครู/วิชา" class="border border-slate-300 rounded-lg px-2 py-1 text-sm bg-white">
+                            <button onclick="exportReportXlsx()" class="btn-sm bg-emerald-600 hover:bg-emerald-700 text-white"><i class="fas fa-file-excel mr-1"></i>Excel</button>
+                        </div>
+                        <div class="overflow-x-auto"><table class="w-full th-sm"><thead><tr>
+                            <th>ครู</th><th>กลุ่มสาระฯ</th><th>วันที่ / วิชา</th><th>ผลจากผู้นิเทศ</th><th>คะแนนเฉลี่ย</th><th>ระดับ</th></tr></thead>
+                            <tbody id="reportBody"></tbody></table></div>
+                    </div>
+                </section>
+
+                <!-- ===== ตั้งค่า ===== -->
+                <section id="tab-settings" class="tab-content hidden space-y-4">
+                    <div class="glass-panel p-5 rounded-2xl shadow-sm">
+                        <h3 class="text-lg font-bold text-slate-800 mb-1 flex items-center gap-2"><i class="fa-brands fa-google text-[#4285F4]"></i> ตั้งค่าการอัปโหลดแผนการสอน (GAS API)</h3>
+                        <p class="text-xs text-slate-500 mb-4">ใช้ GAS API กลางของระบบ (action: upload) — ไฟล์จะถูกเก็บใน Folder ของกลุ่มสาระฯ ตามข้อมูลบุคลากรของครู</p>
+                        <label class="block text-sm font-bold mb-1">GAS Deployment URL (/exec)</label>
+                        <input id="set_gas" class="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm mb-4 bg-white" placeholder="https://script.google.com/macros/s/.../exec">
+                        <label class="block text-sm font-bold mb-2">Folder ID แยกตามกลุ่มสาระการเรียนรู้</label>
+                        <div id="set_folders" class="grid grid-cols-1 md:grid-cols-2 gap-3"></div>
+                        <div class="flex justify-end mt-5">
+                            <button onclick="saveSettings()" class="btn-sm bg-sky-600 hover:bg-sky-700 text-white px-6 py-2"><i class="fas fa-floppy-disk mr-1"></i>บันทึกการตั้งค่า</button>
+                        </div>
+                    </div>
+                    <div id="set_super_box" class="hidden space-y-4">
+                        <div class="glass-panel p-5 rounded-2xl shadow-sm">
+                            <h3 class="text-lg font-bold text-slate-800 mb-1 flex items-center gap-2"><i class="fas fa-clock text-amber-500"></i> กำหนดคาบสอน (1 วัน 9 คาบ)</h3>
+                            <p class="text-xs text-slate-500 mb-3">ครูเลือกคาบในแผนการสอน และระบบจะใช้เวลาของคาบเติมให้อัตโนมัติตอนจัดนัดนิเทศ</p>
+                            <div id="set_periods" class="grid grid-cols-1 md:grid-cols-3 gap-3"></div>
+                            <div class="flex justify-end mt-4"><button onclick="savePeriods()" class="btn-sm bg-amber-500 hover:bg-amber-600 text-white px-6 py-2"><i class="fas fa-floppy-disk mr-1"></i>บันทึกคาบสอน</button></div>
+                        </div>
+                        <div class="glass-panel p-5 rounded-2xl shadow-sm">
+                            <h3 class="text-lg font-bold text-slate-800 mb-1 flex items-center gap-2"><i class="fas fa-user-shield text-emerald-600"></i> แอดมินระบบนิเทศ</h3>
+                            <p class="text-xs text-slate-500 mb-3">เลือกจากรายชื่อครู เพื่อให้จัดตารางนิเทศและจัดการข้อมูลได้</p>
+                            <div class="flex gap-2 items-end mb-3"><div class="flex-1"><select id="set_admin_pick" class="w-full"></select></div>
+                                <button onclick="addModAdmin()" class="btn-sm bg-emerald-600 hover:bg-emerald-700 text-white px-4 py-2"><i class="fas fa-user-plus mr-1"></i>แต่งตั้ง</button></div>
+                            <div id="set_admin_list" class="space-y-2"></div>
+                        </div>
+                    </div>
+                </section>
+            </div>
+        </main>
+    </div>
+
+    <!-- ================= Modal: แผนการสอน ================= -->
+    <div id="planModal" class="fixed inset-0 bg-black/60 z-50 hidden items-center justify-center backdrop-blur-sm p-4">
+        <div class="bg-white rounded-2xl w-full max-w-xl max-h-[92vh] overflow-y-auto p-6 shadow-2xl relative">
+            <button onclick="closeModal('planModal')" class="absolute top-4 right-4 text-gray-400 hover:text-red-500"><i class="fas fa-xmark text-2xl"></i></button>
+            <h3 id="planModalTitle" class="text-lg font-bold mb-4 border-b pb-2">ส่งแผนการสอน</h3>
+            <input type="hidden" id="pl_id">
+            <div class="space-y-3 text-sm">
+                <div id="pl_teacher_wrap" class="hidden"><label class="font-bold">ครูเจ้าของแผน *</label><select id="pl_teacher" class="w-full"></select></div>
+                <div><label class="font-bold">ชื่อแผนการสอน *</label><input id="pl_name" class="w-full border border-slate-300 rounded-lg px-3 py-2 bg-white"></div>
+                <div class="grid grid-cols-3 gap-3">
+                    <div class="col-span-2"><label class="font-bold">วิชา *</label><input id="pl_subject" class="w-full border border-slate-300 rounded-lg px-3 py-2 bg-white"></div>
+                    <div><label class="font-bold">รหัสวิชา *</label><input id="pl_code" class="w-full border border-slate-300 rounded-lg px-3 py-2 bg-white"></div>
+                </div>
+                <div><label class="font-bold">ชื่อหน่วยการเรียนรู้ *</label><input id="pl_unit" class="w-full border border-slate-300 rounded-lg px-3 py-2 bg-white"></div>
+                <div><label class="font-bold">ชั้น/ห้องที่จะรับการนิเทศ <span class="text-xs text-slate-400 font-normal">(เช่น ม.2/3)</span></label>
+                    <input id="pl_class" list="pl_class_list" class="w-full border border-slate-300 rounded-lg px-3 py-2 bg-white" placeholder="เลือกหรือพิมพ์ ม.../...">
+                    <datalist id="pl_class_list"></datalist></div>
+                <div><label class="font-bold">คาบที่สอน <span class="text-xs text-slate-400 font-normal">(เลือกได้หลายคาบ)</span></label>
+                    <div id="pl_periods" class="grid grid-cols-2 sm:grid-cols-3 gap-2 mt-1"></div></div>
+                <div><label class="font-bold">กลุ่มสาระการเรียนรู้ <span class="text-xs text-slate-400 font-normal">(ใช้เลือก Folder อัปโหลด)</span></label>
+                    <select id="pl_area" class="w-full border border-slate-300 rounded-lg px-3 py-2 bg-white"></select></div>
+                <div><label class="font-bold">ครูคู่บัดดี้</label><select id="pl_buddy" class="w-full"></select></div>
+                <div><label class="font-bold">ไฟล์แผนการสอน <span class="text-xs text-slate-400 font-normal">(PDF/Word/PowerPoint ไม่เกิน 10 MB)</span></label>
+                    <input type="file" id="pl_file" accept=".pdf,.doc,.docx,.ppt,.pptx" class="w-full text-xs border border-slate-300 rounded-lg p-2 bg-white">
+                    <div id="pl_file_cur" class="text-xs text-emerald-600 mt-1"></div></div>
+            </div>
+            <div class="flex justify-end gap-2 mt-5 pt-3 border-t">
+                <button onclick="closeModal('planModal')" class="btn-sm bg-slate-100 hover:bg-slate-200 px-4 py-2">ยกเลิก</button>
+                <button onclick="savePlan()" class="btn-sm bg-sky-600 hover:bg-sky-700 text-white px-5 py-2"><i class="fas fa-floppy-disk mr-1"></i>บันทึก</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- ================= Modal: นัดนิเทศ ================= -->
+    <div id="schedModal" class="fixed inset-0 bg-black/60 z-50 hidden items-center justify-center backdrop-blur-sm p-4">
+        <div class="bg-white rounded-2xl w-full max-w-xl max-h-[92vh] overflow-y-auto p-6 shadow-2xl relative">
+            <button onclick="closeModal('schedModal')" class="absolute top-4 right-4 text-gray-400 hover:text-red-500"><i class="fas fa-xmark text-2xl"></i></button>
+            <h3 id="schedModalTitle" class="text-lg font-bold mb-4 border-b pb-2">เพิ่มนัดนิเทศ</h3>
+            <input type="hidden" id="sc_id">
+            <div class="space-y-3 text-sm">
+                <div><label class="font-bold">ครู / แผนการสอน *</label><select id="sc_plan" class="w-full"></select><div id="sc_plan_hint" class="text-xs mt-1"></div></div>
+                <div class="grid grid-cols-3 gap-3">
+                    <div><label class="font-bold">วันที่ *</label><input type="date" id="sc_date" class="w-full border border-slate-300 rounded-lg px-2 py-2 bg-white"></div>
+                    <div><label class="font-bold">เริ่ม *</label><input type="time" id="sc_start" class="w-full border border-slate-300 rounded-lg px-2 py-2 bg-white"></div>
+                    <div><label class="font-bold">สิ้นสุด *</label><input type="time" id="sc_end" class="w-full border border-slate-300 rounded-lg px-2 py-2 bg-white"></div>
+                </div>
+                <div class="grid grid-cols-2 gap-3">
+                    <div><label class="font-bold">ชั้น/ห้อง</label><input id="sc_class" placeholder="เช่น ม.2/3" class="w-full border border-slate-300 rounded-lg px-3 py-2 bg-white"></div>
+                    <div><label class="font-bold">เรื่องที่สอน</label><input id="sc_topic" class="w-full border border-slate-300 rounded-lg px-3 py-2 bg-white"></div>
+                </div>
+                <div><label class="font-bold">ผู้นิเทศ * <span class="text-xs text-slate-400 font-normal">(ดึงจากตั้งค่าโรงเรียนส่วนกลาง)</span></label>
+                    <div id="sc_sups" class="mt-1 space-y-1 bg-slate-50 border border-slate-200 rounded-xl p-3"></div></div>
+                <div><label class="font-bold">หมายเหตุ</label><input id="sc_note" class="w-full border border-slate-300 rounded-lg px-3 py-2 bg-white"></div>
+            </div>
+            <div class="flex justify-end gap-2 mt-5 pt-3 border-t">
+                <button onclick="closeModal('schedModal')" class="btn-sm bg-slate-100 hover:bg-slate-200 px-4 py-2">ยกเลิก</button>
+                <button onclick="saveSched()" class="btn-sm bg-indigo-600 hover:bg-indigo-700 text-white px-5 py-2"><i class="fas fa-floppy-disk mr-1"></i>บันทึกนัด</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- ================= Modal: แบบนิเทศ ================= -->
+    <div id="evalModal" class="fixed inset-0 bg-black/60 z-50 hidden items-start justify-center backdrop-blur-sm p-2 md:p-4 overflow-y-auto">
+        <div class="bg-slate-50 rounded-2xl w-full max-w-4xl my-2 shadow-2xl relative">
+            <div class="sticky top-0 z-10 bg-white rounded-t-2xl border-b px-5 py-3 flex flex-wrap items-center gap-3">
+                <div class="mr-auto">
+                    <div class="font-black text-slate-800 text-base">แบบนิเทศการสังเกตการจัดการเรียนรู้ในชั้นเรียน</div>
+                    <div class="text-[11px] text-slate-500">Active Learning · ผู้นิเทศ: <b id="ev_sup_name"></b></div>
+                </div>
+                <div class="text-right">
+                    <div class="text-[11px] text-slate-500">คะแนนรวม</div>
+                    <div><b id="ev_total" class="text-2xl text-indigo-700">0</b><span class="text-slate-400">/40</span>
+                        <span id="ev_quality" class="lv-badge ml-1 bg-slate-200 text-slate-600">-</span></div>
+                </div>
+                <button onclick="closeModal('evalModal')" class="text-gray-400 hover:text-red-500"><i class="fas fa-xmark text-2xl"></i></button>
+            </div>
+            <div class="p-4 md:p-5 space-y-4">
+                <div class="bg-white border rounded-xl p-4 text-sm">
+                    <div class="flex flex-wrap items-center gap-2 mb-3">
+                        <b>แบบฟอร์มสำหรับ:</b>
+                        <select id="ev_form_type" onchange="evChangeForm(this.value)" class="border border-slate-300 rounded-lg px-2 py-1 bg-white font-bold text-indigo-700"></select>
+                        <span class="text-[11px] text-slate-400">(เลือกอัตโนมัติจากตำแหน่ง/วิทยฐานะ ปรับเองได้)</span>
+                    </div>
+                    <div class="grid grid-cols-1 md:grid-cols-2 gap-3" id="ev_header"></div>
+                </div>
+                <div id="ev_items" class="space-y-3"></div>
+                <div class="bg-white border rounded-xl p-4">
+                    <label class="font-bold text-sm">ข้อเสนอแนะเพิ่มเติม</label>
+                    <textarea id="ev_sug" rows="4" oninput="E.suggestions=this.value" class="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm mt-1 bg-white"></textarea>
+                </div>
+                <div class="flex flex-wrap justify-end gap-2">
+                    <button onclick="closeModal('evalModal')" class="btn-sm bg-slate-200 hover:bg-slate-300 px-4 py-2">ปิด</button>
+                    <button onclick="saveEval('draft')" class="btn-sm bg-amber-500 hover:bg-amber-600 text-white px-4 py-2"><i class="fas fa-floppy-disk mr-1"></i>บันทึกฉบับร่าง</button>
+                    <button onclick="saveEval('submitted')" class="btn-sm bg-emerald-600 hover:bg-emerald-700 text-white px-5 py-2"><i class="fas fa-paper-plane mr-1"></i>บันทึกและส่งผล</button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- ================= Libraries / Core ================= -->
+    <script src="https://cdn.jsdelivr.net/npm/dompurify@3.1.6/dist/purify.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+
+    <script src="dashboard_ui.js"></script>
+    <script src="dashboard_sidebar.js"></script>
+    <script src="dashboard_charts.js"></script>
+
+    <script src="supervision.js"></script>
+
+    <script>
+        const MODULE_KEY = 'supervision';
+        const MODULE_NAME = 'ระบบนิเทศการสอน';
+
+        function getModuleFallbackConfig() {
+            const adminRoles = ['super_admin', 'admin'];
+            return {
+                brand: { logo: 'https://i.ibb.co/94wLv5v/WRK-PNG-200px.png', name: 'WRK System', subtitle: MODULE_NAME },
+                mainMenuTitle: 'เมนูหลัก',
+                mainMenuCollapsible: false,
+                mainMenu: [{ id: 'nav-home', icon: 'fa-house', label: 'หน้าหลัก', href: 'index.html' }],
+                showAllDepartments: false, departmentsTitle: '', departments: [],
+                moduleMenus: [
+                    {
+                        title: 'นิเทศการสอน', sectionId: 'sec-supervision', collapsible: false, defaultOpen: true,
+                        items: [
+                            { id: 'nav-plans', icon: 'fa-file-lines', label: 'แผนการสอนของฉัน', onclick: "switchTab('plans')", icon_bg_color: '#0ea5e9', icon_text_color: '#ffffff' },
+                            { id: 'nav-calendar', icon: 'fa-calendar-days', label: 'ปฏิทินนิเทศ', onclick: "switchTab('calendar')", icon_bg_color: '#6366f1', icon_text_color: '#ffffff' },
+                            { id: 'nav-myevals', icon: 'fa-pen-to-square', label: 'งานนิเทศของฉัน', onclick: "switchTab('myevals')", icon_bg_color: '#8b5cf6', icon_text_color: '#ffffff' },
+                            { id: 'nav-plansview', icon: 'fa-folder-open', label: 'ตรวจสอบแผนการสอน', onclick: "switchTab('plansview')", roles: ['super_admin', 'admin', 'director', 'deputy'], moduleAdmin: 'supervision', icon_bg_color: '#f97316', icon_text_color: '#ffffff' },
+                            { id: 'nav-report', icon: 'fa-chart-column', label: 'สรุปผลการนิเทศ', onclick: "switchTab('report')", roles: ['super_admin', 'admin', 'director', 'deputy'], moduleAdmin: 'supervision', icon_bg_color: '#10b981', icon_text_color: '#ffffff' }
+                        ]
+                    },
+                    {
+                        title: 'ผู้ดูแลระบบ', sectionId: 'sec-supervision-admin', collapsible: false, defaultOpen: true,
+                        items: [
+                            { id: 'nav-manage', icon: 'fa-calendar-plus', label: 'จัดการตารางนิเทศ', onclick: "switchTab('manage')", roles: adminRoles, moduleAdmin: 'supervision', icon_bg_color: '#f59e0b', icon_text_color: '#ffffff' },
+                            { id: 'nav-settings', icon: 'fa-gear', label: 'ตั้งค่าระบบ', onclick: "switchTab('settings')", roles: adminRoles, moduleAdmin: 'supervision', icon_bg_color: '#64748b', icon_text_color: '#ffffff' }
+                        ]
+                    }
+                ],
+                footerMenuTitle: '', footerCollapsible: false, footerMenu: [],
+                logoutItem: { icon: 'fa-power-off', label: 'ออกจากระบบ', onclick: 'logout()', class: 'logout' },
+                facebook: { href: 'https://www.facebook.com/WRKOfficial', icon: 'fa-brands fa-facebook', label: 'ติดตามเพจโรงเรียน' }
+            };
+        }
+
+        // ✅ ล้าง cache sidebar ทั้งหมด (ไม่กรองชื่อ module — เพราะ cache อาจเก็บรวมทุกโมดูล)
+        try {
+            ['localStorage', 'sessionStorage'].forEach(storeName => {
+                const store = window[storeName];
+                Object.keys(store).filter(k => /sidebar/i.test(k)).forEach(k => {
+                    console.log('🗑️ clear sidebar cache:', storeName, k);
+                    store.removeItem(k);
+                });
+            });
+        } catch (e) { console.warn('cache clear error:', e); }
+
+        initModuleSidebar({
+            moduleKey: MODULE_KEY,
+            pageTitle: MODULE_NAME,
+            activeId: 'nav-plans',
+            topbarButtons: [],
+            fallbackConfig: getModuleFallbackConfig()
+        });
+
+        // ✅ Fallback: ถ้า Sidebar ยังไม่มี nav-calendar (จาก cache/DB เก่า) → แทรกอัตโนมัติ
+        function ensureCalendarSidebarItem() {
+            if (document.getElementById('nav-calendar')) return;
+            const sidebar = document.getElementById('dSidebar');
+            if (!sidebar) return;
+
+            const ref = document.getElementById('nav-plans') || document.getElementById('nav-myevals');
+            if (!ref || !ref.parentNode) return;
+
+            const a = document.createElement('a');
+            a.id = 'nav-calendar';
+            a.title = 'ปฏิทินนิเทศ';
+            a.setAttribute('onclick', "switchTab('calendar')");
+            a.innerHTML = `
+                <span class="d-ico" style="background:#6366f1;color:#fff;display:inline-flex;align-items:center;justify-content:center;width:28px;height:28px;border-radius:8px;">
+                    <i class="fa-solid fa-calendar-days"></i>
+                </span>
+                <span class="d-label">ปฏิทินนิเทศ</span>`;
+            ref.parentNode.insertBefore(a, ref.nextSibling);
+            if (typeof applyNavVisibility === 'function') applyNavVisibility();
+            console.log('✅ injected nav-calendar into sidebar');
+        }
+
+        // เรียกหลัง sidebar render (ทั้ง hook และ fallback timeout)
+        const _prevHook = window.onSidebarRendered;
+        window.onSidebarRendered = function () {
+            if (typeof _prevHook === 'function') _prevHook();
+            ensureCalendarSidebarItem();
+        };
+        setTimeout(ensureCalendarSidebarItem, 1500);
+    </script>
+</body>
+
+</html>
