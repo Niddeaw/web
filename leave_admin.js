@@ -33,6 +33,263 @@ let academicPersonnelId = null;
 window.academicPersonnelId = null;
 
 // ==========================================
+// ✅ [PHOTO v2] Avatar helpers + Hover Zoom + Click Lightbox
+// ==========================================
+function resolvePersonnelAvatar(p, size = 200) {
+    if (!p) return '';
+    const url = p.avatar_url || p.avatar_staff_url || p.avatar_students_url || '';
+    if (url && typeof window.normalizeGoogleDriveUrl === 'function') {
+        try { return window.normalizeGoogleDriveUrl(url, size) || url; } catch (e) { }
+    }
+    return url;
+}
+
+// ✅ Inject CSS + Lightbox Modal ครั้งเดียว (ไม่ต้องแก้ HTML)
+function _ensureAvatarZoomAssets() {
+    // ---- CSS ----
+    if (!document.getElementById('wrk-avatar-zoom-style')) {
+        const style = document.createElement('style');
+        style.id = 'wrk-avatar-zoom-style';
+        style.textContent = `
+            .wrk-avatar-zoomable {
+                cursor: zoom-in !important;
+                transition: transform .18s ease, box-shadow .18s ease, border-color .18s ease;
+            }
+            .wrk-avatar-zoomable:hover {
+                transform: scale(1.07);
+                box-shadow: 0 8px 22px rgba(37, 99, 235, .28);
+                border-color: #6366f1 !important;
+            }
+            .wrk-avatar-zoomable::after {
+                content: '\\f00e';
+                font-family: "Font Awesome 6 Free";
+                font-weight: 900;
+                position: absolute;
+                right: -2px;
+                bottom: -2px;
+                width: 20px;
+                height: 20px;
+                border-radius: 50%;
+                background: #4f46e5;
+                color: #fff;
+                font-size: 9px;
+                display: flex;
+                align-items: center;
+                justify-content: center;
+                border: 2px solid #fff;
+                box-shadow: 0 2px 6px rgba(0,0,0,.2);
+                opacity: .9;
+            }
+            #wrkAvatarHoverPreview {
+                position: fixed;
+                z-index: 9998;
+                pointer-events: none;
+                opacity: 0;
+                transform: scale(.92);
+                transition: opacity .16s ease, transform .16s ease;
+            }
+            #wrkAvatarHoverPreview.show {
+                opacity: 1;
+                transform: scale(1);
+            }
+            #wrkAvatarHoverPreview img {
+                width: 210px;
+                height: 210px;
+                object-fit: cover;
+                border-radius: 18px;
+                border: 4px solid #fff;
+                box-shadow: 0 16px 40px rgba(15,23,42,.35);
+                background: #f1f5f9;
+            }
+            #wrkAvatarHoverPreview .wrk-hover-cap {
+                margin-top: 6px;
+                background: rgba(15,23,42,.85);
+                color: #fff;
+                font-size: 11px;
+                font-weight: 700;
+                padding: 4px 10px;
+                border-radius: 999px;
+                text-align: center;
+                max-width: 210px;
+                white-space: nowrap;
+                overflow: hidden;
+                text-overflow: ellipsis;
+            }
+        `;
+        document.head.appendChild(style);
+    }
+
+    // ---- Hover Preview Element ----
+    if (!document.getElementById('wrkAvatarHoverPreview')) {
+        const hover = document.createElement('div');
+        hover.id = 'wrkAvatarHoverPreview';
+        hover.innerHTML = `<img id="wrkAvatarHoverImg" src="" alt=""><div class="wrk-hover-cap" id="wrkAvatarHoverCap"></div>`;
+        document.body.appendChild(hover);
+    }
+
+    // ---- Lightbox Modal ----
+    if (!document.getElementById('wrkAvatarLightboxModal')) {
+        const modal = document.createElement('div');
+        modal.id = 'wrkAvatarLightboxModal';
+        modal.className = 'fixed inset-0 z-[9999] hidden items-center justify-center p-4';
+        modal.innerHTML = `
+            <div class="absolute inset-0 bg-slate-900/75 backdrop-blur-sm" onclick="window.closeAvatarLightbox()"></div>
+            <div class="relative bg-white rounded-3xl shadow-2xl z-10 w-full max-w-sm overflow-hidden flex flex-col">
+                <div class="flex items-center justify-between px-5 py-4 border-b border-slate-100 bg-gradient-to-r from-indigo-600 to-purple-600 text-white">
+                    <h3 class="font-bold text-base flex items-center gap-2"><i class="fas fa-user-circle"></i> รูปประจำตัวบุคลากร</h3>
+                    <button onclick="window.closeAvatarLightbox()" class="w-8 h-8 rounded-xl bg-white/20 hover:bg-white/30 flex items-center justify-center transition">
+                        <i class="fas fa-times"></i>
+                    </button>
+                </div>
+                <div class="p-6 flex flex-col items-center bg-slate-50">
+                    <img id="wrkAvatarLightboxImg" src="" alt="" class="w-64 h-64 object-cover rounded-full border-4 border-white shadow-xl bg-white">
+                    <div id="wrkAvatarLightboxName" class="mt-4 font-bold text-slate-800 text-lg text-center"></div>
+                    <div id="wrkAvatarLightboxPos" class="text-sm text-slate-500 text-center mt-0.5"></div>
+                </div>
+                <div class="px-5 py-3 border-t border-slate-100 bg-white flex justify-end">
+                    <button onclick="window.closeAvatarLightbox()" class="px-6 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl font-bold text-sm transition">ปิด</button>
+                </div>
+            </div>
+        `;
+        document.body.appendChild(modal);
+    }
+}
+
+// ✅ Data store for each bar
+window._wrkAvatarData = window._wrkAvatarData || {};
+
+window.openAvatarLightbox = function (prefix) {
+    const data = (window._wrkAvatarData || {})[prefix];
+    if (!data || !data.url) return;
+    _ensureAvatarZoomAssets();
+    const modal = document.getElementById('wrkAvatarLightboxModal');
+    const img = document.getElementById('wrkAvatarLightboxImg');
+    const nameEl = document.getElementById('wrkAvatarLightboxName');
+    const posEl = document.getElementById('wrkAvatarLightboxPos');
+
+    img.src = data.url;
+    img.onerror = function () {
+        this.onerror = null;
+        this.src = data.fallbackUrl || data.url;
+    };
+    nameEl.textContent = data.fullName || '-';
+    posEl.textContent = data.position || '-';
+
+    modal.classList.remove('hidden');
+    modal.classList.add('flex');
+};
+
+window.closeAvatarLightbox = function () {
+    const modal = document.getElementById('wrkAvatarLightboxModal');
+    if (modal) {
+        modal.classList.add('hidden');
+        modal.classList.remove('flex');
+    }
+};
+
+// ปิด Lightbox ด้วย ESC
+document.addEventListener('keydown', function (e) {
+    if (e.key === 'Escape') {
+        window.closeAvatarLightbox();
+        const hover = document.getElementById('wrkAvatarHoverPreview');
+        if (hover) hover.classList.remove('show');
+    }
+});
+
+function setPersonnelPhotoBar(prefix, personnel) {
+    const avatarEl = document.getElementById(`${prefix}PersonnelAvatar`);
+    const nameEl = document.getElementById(`${prefix}PersonnelName`);
+    const positionEl = document.getElementById(`${prefix}PersonnelPosition`);
+    if (!avatarEl) return;
+
+    _ensureAvatarZoomAssets();
+
+    const p = personnel || {};
+    const fullName = `${p.prefix || ''}${p.first_name || ''} ${p.last_name || ''}`.trim();
+    const position = [p.position, p.department].filter(Boolean).join(' · ') || '-';
+    const initial = (p.first_name || '?').charAt(0).toUpperCase();
+
+    const thumbUrl = resolvePersonnelAvatar(p, 200);
+    const largeUrl = resolvePersonnelAvatar(p, 800);
+
+    // เก็บข้อมูลสำหรับ Lightbox/Hover
+    window._wrkAvatarData[prefix] = {
+        url: largeUrl || thumbUrl,
+        fallbackUrl: thumbUrl,
+        fullName: fullName || 'ไม่ระบุชื่อ',
+        position
+    };
+
+    if (nameEl) nameEl.textContent = fullName || 'ไม่ระบุชื่อ';
+    if (positionEl) positionEl.textContent = position;
+
+    // เคลียร์ class/event เก่า
+    avatarEl.classList.remove('wrk-avatar-zoomable');
+    avatarEl.style.position = 'relative';
+    avatarEl.onclick = null;
+    avatarEl.onmouseenter = null;
+    avatarEl.onmouseleave = null;
+    avatarEl.title = '';
+
+    if (thumbUrl) {
+        const safeName = fullName.replace(/"/g, '&quot;');
+        const safeInit = initial.replace(/'/g, "\\'");
+        avatarEl.innerHTML = `<img src="${thumbUrl}" alt="${safeName}" class="w-full h-full object-cover" referrerpolicy="no-referrer" onerror="this.onerror=null; this.parentElement.textContent='${safeInit}'; this.parentElement.classList.remove('wrk-avatar-zoomable');">`;
+
+        // ✅ เปิด zoom effect
+        avatarEl.classList.add('wrk-avatar-zoomable');
+        avatarEl.title = 'คลิกเพื่อดูรูปขนาดใหญ่';
+
+        // ✅ Hover Preview
+        avatarEl.onmouseenter = function () {
+            const data = window._wrkAvatarData[prefix];
+            if (!data || !data.url) return;
+            const hover = document.getElementById('wrkAvatarHoverPreview');
+            const hImg = document.getElementById('wrkAvatarHoverImg');
+            const hCap = document.getElementById('wrkAvatarHoverCap');
+            if (!hover || !hImg) return;
+
+            hImg.src = data.url;
+            hCap.textContent = data.fullName || '';
+            hover.classList.add('show');
+
+            const rect = avatarEl.getBoundingClientRect();
+            const prevW = 210;
+            const prevH = 256; // 210 img + caption
+            let left = rect.right + 12;
+            let top = rect.top + (rect.height / 2) - (prevH / 2);
+
+            if (left + prevW > window.innerWidth - 10) {
+                left = Math.max(10, rect.left - prevW - 12);
+            }
+            if (top < 10) top = 10;
+            if (top + prevH > window.innerHeight - 10) {
+                top = Math.max(10, window.innerHeight - prevH - 10);
+            }
+
+            hover.style.left = left + 'px';
+            hover.style.top = top + 'px';
+        };
+
+        avatarEl.onmouseleave = function () {
+            const hover = document.getElementById('wrkAvatarHoverPreview');
+            if (hover) hover.classList.remove('show');
+        };
+
+        // ✅ Click → Lightbox
+        avatarEl.onclick = function (e) {
+            e.stopPropagation();
+            const hover = document.getElementById('wrkAvatarHoverPreview');
+            if (hover) hover.classList.remove('show');
+            window.openAvatarLightbox(prefix);
+        };
+    } else {
+        avatarEl.textContent = initial;
+        delete window._wrkAvatarData[prefix];
+    }
+}
+
+// ==========================================
 // ✅ NEW: Default Leave Settings
 // ==========================================
 function getDefaultLeaveSettings() {
@@ -558,7 +815,7 @@ async function loadDashboardStats() {
 
         const [leavesRes, attRes] = await Promise.all([
             db.from('leave_requests')
-                .select('*, core_personnel!personnel_id(prefix, first_name, last_name, department, position, role)')
+    .select('*, core_personnel!personnel_id(prefix, first_name, last_name, department, position, role, avatar_url)')
                 .eq('fiscal_year', systemSettings.fiscal_year)
                 .eq('eval_round', systemSettings.eval_round),
             db.from('personnel_attendance')
@@ -1054,6 +1311,9 @@ async function calculateEditDays() {
 function editLeave(id) {
     const leave = allLeavesData.find(l => l.id === id);
     if (!leave) return Swal.fire('ข้อผิดพลาด', 'ไม่พบข้อมูลการลานี้', 'error');
+
+    // ✅ NEW: แสดงรูปบุคลากรใน edit modal
+    setPersonnelPhotoBar('edit', leave.core_personnel);
 
     $('#edit_leave_id').val(leave.id);
     $('#edit_leave_type').val(leave.type);
@@ -1613,6 +1873,9 @@ async function resetAllAcknowledge(id) {
 function viewLeave(id) {
     const l = allLeavesData.find(x => x.id === id);
     if (!l) return;
+
+    // ✅ NEW: แสดงรูปบุคลากรใน view modal
+    setPersonnelPhotoBar('view', l.core_personnel);
 
     const effectiveRole = currentUserRole === 'teacher' && (isAdminMode || isModuleAdmin) ? 'admin' : currentUserRole;
     const isSuperAdminView = effectiveRole === 'super_admin';
