@@ -1,6 +1,7 @@
 // ==========================================
-// dashboard_sidebar.js — v3.2 (SORT BY display_order)
+// dashboard_sidebar.js — v3.2.1
 // Renderer + Auto-Seed สำหรับ Sidebar และ Topbar ของทุกโมดูล
+// ✅ FIX: ลบ column `title` ออกจาก select (ตารางใช้ module_name)
 // ==========================================
 
 let _currentSidebarConfig = null;
@@ -189,13 +190,13 @@ function _lookupModuleAdminById(itemId) {
 }
 
 // ==========================================
-// ✅ [v3.2] Module Map + Order Map (rebuilt)
+// ✅ [v3.2.1] Module Map + Order Map
+//    - FIX: ลบ `title` ออกจาก select (ตารางใช้ module_name)
 // ==========================================
 window._moduleActiveMap = window._moduleActiveMap || null;
 window._moduleOrderMap = window._moduleOrderMap || null;
 let _moduleActiveMapPromise = null;
 
-// ✅ Normalize key: ตัด .html, ช่องว่าง, - _ . ( ) / และ lowercase
 function _normKey(s) {
     if (!s) return '';
     return String(s).toLowerCase()
@@ -226,8 +227,8 @@ window.buildModuleOrderMapFromModules = function (modules) {
             const base = String(m.url).split('?')[0].split('#')[0].split('/').pop();
             register(base, ord);
         }
-        if (m.title) register(m.title, ord);
         if (m.module_name) register(m.module_name, ord);
+        if (m.title) register(m.title, ord); // รองรับ object ที่มี title (เช่น moduleOverrides)
     });
 
     window._moduleActiveMap = activeMap;
@@ -240,9 +241,10 @@ window.loadModuleActiveMap = function (force = false) {
     _moduleActiveMapPromise = (async () => {
         try {
             if (typeof db === 'undefined') return null;
+            // ✅ FIX: ลบ `title` ออก (คอลัมน์จริงชื่อ module_name)
             const { data, error } = await db
                 .from('core_system_modules')
-                .select('module_id, url, display_order, title, module_name, is_active')
+                .select('module_id, url, display_order, module_name, is_active')
                 .order('display_order', { ascending: true });
             if (error) throw error;
             return window.buildModuleOrderMapFromModules(data || []);
@@ -278,12 +280,11 @@ window.applyModuleActiveToConfig = function (cfg, map) {
 };
 
 // ==========================================
-// ✅ [v3.2] Runtime sort by display_order
+// Runtime sort by display_order
 // ==========================================
 function _lookupModuleOrder(item) {
     if (!item) return null;
 
-    // "ดูภาพรวมทั้งหมด" ขึ้นบนสุดเสมอ
     const lbl = String(item.label || '');
     const iid = String(item.id || '');
     if (item._isOverview ||
@@ -379,7 +380,6 @@ window.renderSidebar = function (config) {
 
     _currentSidebarConfig = config;
 
-    // ✅ ต้องมีทั้ง active map และ order map ก่อน sort
     if (window._moduleActiveMap && window._moduleOrderMap) {
         window.applyModuleActiveToConfig(config);
         window.sortConfigByModuleOrder(config);
@@ -1009,4 +1009,4 @@ window.broadcastSidebarUpdate = function (moduleKey = null) {
 window.ensureSidebarConfig = ensureSidebarConfig;
 window.loadModuleSidebarConfig = loadModuleSidebarConfig;
 
-console.log('✅ dashboard_sidebar.js loaded (v3.2 — SORT by display_order + Module Admin + onSidebarRendered)');
+console.log('✅ dashboard_sidebar.js loaded (v3.2.1 — FIX title column removed)');

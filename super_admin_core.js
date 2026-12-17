@@ -1,5 +1,6 @@
 // ==========================================
-// super_admin_core.js (v2.5 — sync sidebar order)
+// super_admin_core.js (v2.5.1 — sync sidebar order)
+// ✅ FIX: ลบ column `title` ออกจาก select (ตารางใช้ module_name)
 // ==========================================
 
 var globalPersonnelList = [];
@@ -119,15 +120,15 @@ async function updateUnassignedBadge() {
 }
 
 // ==========================================
-// ✅ [v2.5] Sync Sidebar order from core_system_modules
-//    - normalize key + onclick + href + label matching
-//    - pin "ดูภาพรวมทั้งหมด" at top
+// ✅ [v2.5.1] Sync Sidebar order from core_system_modules
+//    - FIX: ลบ `title` ออกจาก select
 // ==========================================
 async function syncSidebarOrderFromModules() {
     try {
+        // ✅ FIX: select เฉพาะคอลัมน์ที่มีจริง (ไม่มี title)
         const { data: mods, error: modErr } = await db
             .from('core_system_modules')
-            .select('module_id, url, display_order, title, module_name')
+            .select('module_id, url, display_order, module_name')
             .order('display_order', { ascending: true });
         if (modErr) throw modErr;
         if (!mods || !mods.length) return;
@@ -150,8 +151,8 @@ async function syncSidebarOrderFromModules() {
                 ? Number(m.display_order) : idx;
             register(m.module_id, ord);
             if (m.url) register(String(m.url).split('?')[0].split('#')[0].split('/').pop(), ord);
-            register(m.title, ord);
             register(m.module_name, ord);
+            // m.title ไม่มีในตาราง — ใช้ m.module_name แทน
         });
 
         const lookupOrder = (item) => {
