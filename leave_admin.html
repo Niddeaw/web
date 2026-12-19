@@ -216,6 +216,15 @@
                                 <button onclick="openAdminLeaveModal()"
                                     class="bg-purple-600 text-white px-4 py-2.5 rounded-xl font-bold hover:bg-purple-700 transition shadow-sm text-sm flex items-center gap-2"><i
                                         class="fas fa-user-plus"></i> เขียนใบลาแทนบุคลากร</button>
+                                <!-- ✅ ปุ่มกรองด่วนตามบทบาท (แสดง/ซ่อนโดย updateQuickFilterUI ใน leave_admin.js) -->
+                                <button id="btnQfDeputy" onclick="toggleQuickFilter('deputy')" style="display:none"
+                                    class="qf-btn bg-amber-100 text-amber-700 border border-amber-300 px-4 py-2.5 rounded-xl font-bold hover:bg-amber-200 transition shadow-sm text-sm items-center gap-2"><i
+                                        class="fas fa-user-clock"></i> <span>รอรองผู้อำนวยการฯ รับทราบ</span> <span id="qfDeputyCount"
+                                        class="bg-white/70 px-2 py-0.5 rounded-full text-xs">0</span></button>
+                                <button id="btnQfDirector" onclick="toggleQuickFilter('director')" style="display:none"
+                                    class="qf-btn bg-sky-100 text-sky-700 border border-sky-300 px-4 py-2.5 rounded-xl font-bold hover:bg-sky-200 transition shadow-sm text-sm items-center gap-2"><i
+                                        class="fas fa-stamp"></i> <span>รอผู้อำนวยการอนุมัติ</span> <span id="qfDirectorCount"
+                                        class="bg-white/70 px-2 py-0.5 rounded-full text-xs">0</span></button>
                             </div>
                             <div class="w-full md:w-72"><select id="filter-personnel" class="w-full"
                                     onchange="filterTableByPerson()">

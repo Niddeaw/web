@@ -31,6 +31,9 @@ let attendanceDataTable = null;
 let allAttendanceData = [];
 let academicPersonnelId = null;
 window.academicPersonnelId = null;
+let hrDeputyPersonnelId = null;          // รองผู้อำนวยการกลุ่มบริหารงานบุคลากร
+window.hrDeputyPersonnelId = null;
+let activeQuickFilter = null;            // null | 'deputy' | 'director'
 
 // ==========================================
 // ✅ [PHOTO v2] Avatar helpers + Hover Zoom + Click Lightbox
@@ -320,6 +323,12 @@ window.refreshNavButtons = function () {
         document.getElementById('btnNavTeacher')?.classList.remove('hidden');
         document.getElementById('btnNavDeptHead')?.classList.remove('hidden');
     }
+
+    // ✅ ผู้อำนวยการ: ซ่อนปุ่มหัวหน้ากลุ่มสาระฯ
+    if (role === 'director') {
+        const btn = document.getElementById('btnNavDeptHead');
+        if (btn) { btn.classList.add('hidden'); btn.style.display = 'none'; }
+    }
 };
 
 // ==========================================
@@ -392,7 +401,7 @@ $(document).ready(async function () {
         sessionStorage.setItem('wrk_leave_role', role);
         sessionStorage.setItem('wrk_leave_is_module_admin', isModuleAdmin ? '1' : '0');
 
-        if (!isAdmin && !isModuleAdmin) {
+        if (!isAdmin && !isModuleAdmin && role !== 'director') {
             // ✅ แสดงหน้าก่อน (กันหน้าขาวจาก opacity-0) และปิด Swal "กำลังตรวจสอบสิทธิ์"
             document.getElementById('mainBody')?.classList.replace('opacity-0', 'opacity-100');
             Swal.close();
@@ -421,7 +430,29 @@ $(document).ready(async function () {
         window.allDeptHeads = deptHeads;
 
         try {
-            const { data: school } = await db.from('core_school_info').select('deputy_academic').single();
+            const { data: school } = await db.from('core_school_info').select('deputy_academic, deputy_hr').single();
+
+            // ✅ หา personnel_id ของรองผู้อำนวยการกลุ่มบริหารงานบุคลากร
+            if (school?.deputy_hr) {
+                try {
+                    const hrClean = school.deputy_hr.replace(
+                        /^(นาย|นาง|นางสาว|ด.ต.|ร.ต.|ว่าที่ ร\.ต\.|พระ|สามเณร|หม่อมหลวง|หม่อมหลวงหญิง)\s*/, ''
+                    ).trim();
+                    const hrParts = hrClean.split(/\s+/);
+                    if (hrParts.length >= 2) {
+                        const { data: hrPerson } = await db.from('core_personnel')
+                            .select('id')
+                            .ilike('first_name', `%${hrParts[0]}%`)
+                            .ilike('last_name', `%${hrParts[1]}%`)
+                            .maybeSingle();
+                        if (hrPerson) {
+                            hrDeputyPersonnelId = hrPerson.id;
+                            window.hrDeputyPersonnelId = hrPerson.id;
+                        }
+                    }
+                } catch (hrErr) { console.warn('loadHrDeputy error:', hrErr); }
+            }
+
             if (school?.deputy_academic) {
                 const cleanName = school.deputy_academic.replace(
                     /^(นาย|นาง|นางสาว|ด.ต.|ร.ต.|ว่าที่ ร\.ต\.|พระ|สามเณร|หม่อมหลวง|หม่อมหลวงหญิง)\s*/, ''
@@ -1092,6 +1123,8 @@ function renderTable() {
     }
 
     const tbody = document.getElementById('tb-admin-leave');
+    tbody.innerHTML = '';
+    let tableRows = [];
     const role = currentUserRole;
     const isSuperAdmin = role === 'super_admin';
     const isDirector = role === 'director';
@@ -1105,7 +1138,7 @@ function renderTable() {
     else if (isDeputy) ackField = 'ack_deputy';
 
     if (allLeavesData.length > 0) {
-        tbody.innerHTML = allLeavesData.map(l => {
+        tableRows = allLeavesData.map(l => {
             const fullName = `${l.core_personnel.prefix || ''}${l.core_personnel.first_name} ${l.core_personnel.last_name}`;
             const safeFullName = fullName.replace(/'/g, "\\'");
             const fmt = (iso) => {
@@ -1124,10 +1157,13 @@ function renderTable() {
             } else if (l.status === 'อนุมัติ') {
                 statusHtml = '<span class="bg-emerald-100 text-emerald-700 px-3 py-1 rounded-full text-xs font-bold border border-emerald-200">อนุมัติ</span>';
             } else {
-                const safeComment = l.reject_comment
-                    ? l.reject_comment.replace(/'/g, "\\'").replace(/"/g, '&quot;').replace(/\n/g, '<br>')
+                const rawComment = l.reject_comment
+                    ? String(l.reject_comment)
+                        .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+                        .replace(/\r?\n/g, '<br>')
                     : 'ไม่มีการระบุเหตุผล';
-                statusHtml = `<button onclick="showRejectComment('${safeComment}')" class="bg-rose-100 text-rose-700 px-3 py-1 rounded-full text-xs font-bold border border-rose-300 cursor-pointer hover:bg-rose-200 transition shadow-sm"><i class="fas fa-times-circle mr-1"></i> ไม่อนุมัติ</button>`;
+                const attrComment = rawComment.replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+                statusHtml = `<button data-comment="${attrComment}" onclick="showRejectComment(this.dataset.comment)" class="bg-rose-100 text-rose-700 px-3 py-1 rounded-full text-xs font-bold border border-rose-300 cursor-pointer hover:bg-rose-200 transition shadow-sm"><i class="fas fa-times-circle mr-1"></i> ไม่อนุมัติ</button>`;
             }
 
             const ackAdmin = l.ack_admin ? '✅' : '⏳';
@@ -1216,17 +1252,7 @@ function renderTable() {
                 ? `<button onclick="resetAllAcknowledge('${l.id}')" class="btn-icon text-amber-600 hover:bg-amber-100 hover:text-amber-700" title="ยกเลิกรับทราบทั้งหมด"><i class="fas fa-undo-alt"></i></button>`
                 : '';
 
-            return `<tr class="hover:bg-slate-50 transition-colors">
-                <td class="text-center text-slate-600 text-sm font-medium" data-order="${dateOrder}">${dateDisplay}</td>
-                <td class="font-bold text-slate-700">${fullName}</td>
-                <td class="font-bold ${typeClass}">${l.type}</td>
-                <td class="text-slate-600" data-order="${l.start_date}">${fmt(l.start_date)} - ${fmt(l.end_date)}</td>
-                <td class="text-center font-black ${typeClass}">${displayDays}</td>
-                <td class="text-center font-black ${typeClass}">${displayTimes}</td>
-                <td class="text-center">${statusHtml}</td>
-                <td class="text-center">${ackStatusHtml}</td>
-                <td class="text-center whitespace-nowrap">
-                    <div class="inline-flex items-center gap-1">
+            const actionHtml = `<div class="inline-flex items-center gap-1">
                         ${pdfHtml}
                         ${viewBtn}
                         ${ackBtn}
@@ -1234,15 +1260,33 @@ function renderTable() {
                         ${editBtn}
                         ${deleteBtn}
                         ${resetAckBtn}
-                    </div>
-                </td>
-            </tr>`;
-        }).join('');
-    } else {
-        tbody.innerHTML = '';
+                    </div>`;
+
+            // ✅ ส่งข้อมูลเข้า DataTables เป็นอ็อบเจ็กต์ (ไม่พึ่ง HTML <tr> ที่อาจพัง)
+            return {
+                id: l.id,
+                c: [dateDisplay, fullName, l.type, `${fmt(l.start_date)} - ${fmt(l.end_date)}`,
+                    displayDays, displayTimes, statusHtml, ackStatusHtml, actionHtml],
+                ord: [dateOrder, null, null, l.start_date || '', null, null, null, null, null],
+                cls: ['text-center text-slate-600 text-sm font-medium', 'font-bold text-slate-700', `font-bold ${typeClass}`,
+                    'text-slate-600', `text-center font-black ${typeClass}`, `text-center font-black ${typeClass}`,
+                    'text-center', 'text-center', 'text-center whitespace-nowrap']
+            };
+        });
     }
 
+    registerQuickFilter();
     dataTable = $('#adminLeaveTable').DataTable({
+        data: tableRows,
+        columns: [0, 1, 2, 3, 4, 5, 6, 7, 8].map(i => ({
+            data: null,
+            render: (row, type) => (type === 'sort' || type === 'type') && row.ord[i] !== null ? row.ord[i] : row.c[i]
+        })),
+        createdRow: function (tr, row) {
+            tr.className = 'hover:bg-slate-50 transition-colors';
+            tr.setAttribute('data-leave-id', row.id);
+            Array.from(tr.children).forEach((td, i) => { td.className = row.cls[i] || ''; });
+        },
         responsive: true,
         scrollX: false,
         language: { url: 'https://cdn.datatables.net/plug-ins/2.3.7/i18n/th.json' },
@@ -1262,7 +1306,82 @@ function renderTable() {
         pageLength: 20,
         lengthMenu: [[10, 20, 50, -1], [10, 20, 50, "ทั้งหมด"]],
     });
+
+    // ✅ กรองด่วนตามบทบาท (คงสถานะตัวกรองไว้หลังโหลดข้อมูลใหม่)
+    updateQuickFilterUI();
+    dataTable.draw();
 }
+
+// ==========================================
+// ✅ ตัวกรองด่วน: รอรองผอ.ฝ่ายบุคคลรับทราบ / รอผอ.อนุมัติ
+// ==========================================
+function matchesQuickFilter(l, mode) {
+    if (!l || l.status !== 'รออนุมัติ') return false;      // เฉพาะใบลาที่ยังรออนุมัติ
+    if (mode === 'deputy') return !l.ack_deputy;           // ยังไม่ได้รับทราบโดยรองผอ.
+    if (mode === 'director') return true;                  // ยังไม่ได้อนุมัติ
+    return true;
+}
+
+// ลงทะเบียนตัวกรองของ DataTables ครั้งเดียว
+function registerQuickFilter() {
+  if (window.jQuery && $.fn.dataTable && !window._leaveQuickFilterRegistered) {
+    window._leaveQuickFilterRegistered = true;
+    $.fn.dataTable.ext.search.push(function (settings, data, dataIndex, origData) {
+        const tbl = settings.nTable || settings.table;            // รองรับชื่อ property ต่างเวอร์ชัน
+        if (!tbl || tbl.id !== 'adminLeaveTable') return true;
+        if (!activeQuickFilter) return true;
+        const id = origData && origData.id;                       // อ็อบเจ็กต์ข้อมูลต้นฉบับของแถว
+        const l = allLeavesData.find(x => String(x.id) === String(id));
+        return matchesQuickFilter(l, activeQuickFilter);
+    });
+  }
+}
+registerQuickFilter();
+
+function canUseDeputyQuickFilter() {
+    if (currentUserRole === 'super_admin') return true;
+    if (currentUserRole !== 'deputy') return false;
+    // ถ้าระบุตัวรองผอ.ฝ่ายบุคคลได้ → ต้องเป็นคนเดียวกัน, ถ้าหาไม่เจอ → ยอมให้ role deputy ใช้
+    return !hrDeputyPersonnelId || currentUser?.id === hrDeputyPersonnelId;
+}
+
+function canUseDirectorQuickFilter() {
+    return currentUserRole === 'super_admin' || currentUserRole === 'director';
+}
+
+function updateQuickFilterUI() {
+    const btnDeputy = document.getElementById('btnQfDeputy');
+    const btnDirector = document.getElementById('btnQfDirector');
+    const showDeputy = canUseDeputyQuickFilter();
+    const showDirector = canUseDirectorQuickFilter();
+
+    // ถ้าสิทธิ์ไม่ตรงกับตัวกรองที่เปิดอยู่ → ยกเลิก
+    if ((activeQuickFilter === 'deputy' && !showDeputy) || (activeQuickFilter === 'director' && !showDirector)) {
+        activeQuickFilter = null;
+    }
+
+    if (btnDeputy) {
+        btnDeputy.style.display = showDeputy ? 'inline-flex' : 'none';
+        const n = allLeavesData.filter(l => matchesQuickFilter(l, 'deputy')).length;
+        const c = document.getElementById('qfDeputyCount'); if (c) c.textContent = n;
+        btnDeputy.classList.toggle('ring-4', activeQuickFilter === 'deputy');
+        btnDeputy.classList.toggle('ring-amber-300', activeQuickFilter === 'deputy');
+    }
+    if (btnDirector) {
+        btnDirector.style.display = showDirector ? 'inline-flex' : 'none';
+        const n = allLeavesData.filter(l => matchesQuickFilter(l, 'director')).length;
+        const c = document.getElementById('qfDirectorCount'); if (c) c.textContent = n;
+        btnDirector.classList.toggle('ring-4', activeQuickFilter === 'director');
+        btnDirector.classList.toggle('ring-sky-300', activeQuickFilter === 'director');
+    }
+}
+
+function toggleQuickFilter(mode) {
+    activeQuickFilter = (activeQuickFilter === mode) ? null : mode;   // กดซ้ำ = ยกเลิกตัวกรอง
+    updateQuickFilterUI();
+    if (dataTable) dataTable.draw();
+}
+window.toggleQuickFilter = toggleQuickFilter;
 
 // ==========================================
 // ฟังก์ชันจัดการใบลา
@@ -1529,7 +1648,7 @@ $('#editLeaveForm').on('submit', async function (e) {
 
 // ----- อนุมัติ/ไม่อนุมัติ -----
 async function updateStatus(id, newStatus) {
-    if (!isModuleAdmin && !requireAdmin(currentUserRole, isAdminMode, 'เฉพาะผู้ดูแลระบบเท่านั้น')) return;
+    if (currentUserRole !== 'director' && !isModuleAdmin && !requireAdmin(currentUserRole, isAdminMode, 'เฉพาะผู้ดูแลระบบเท่านั้น')) return;
 
     const { data: leave, error: fetchError } = await db.from('leave_requests')
         .select('ack_admin, ack_deputy, ack_head, ack_academic, status, personnel_id')
@@ -1641,7 +1760,7 @@ async function updateStatus(id, newStatus) {
 // ไม่อนุมัติใบลา
 // ==========================================
 async function rejectLeave(id) {
-    if (!requireAdmin(currentUserRole, isAdminMode, 'เฉพาะผู้ดูแลระบบเท่านั้น')) return;
+    if (currentUserRole !== 'director' && !requireAdmin(currentUserRole, isAdminMode, 'เฉพาะผู้ดูแลระบบเท่านั้น')) return;
 
     const { data: leave, error: fetchError } = await db.from('leave_requests')
         .select('ack_admin, ack_deputy, ack_head, ack_academic, status, personnel_id')
@@ -3488,4 +3607,4 @@ window.logout = async function () {
     }
 };
 
-console.log('✅ leave_admin.js loaded [PATCHED] — loadSystemSettings + saveSystemSettings upsert + loadDashboardStats fallback + WRKModuleAdmin');
+console.log('✅ leave_admin.js loaded [PATCHED] — loadSystemSettings + saveSystemSettings upsert + loadDashboardStats fallback + WRKModuleAdmin');

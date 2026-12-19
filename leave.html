@@ -54,8 +54,10 @@
             if (!profile) { await db.auth.signOut(); window.location.href = 'login.html'; return; }
 
             const isAdmin = (profile.role === 'super_admin' || profile.role === 'admin');
+            // ✅ ผู้อำนวยการ / รองผู้อำนวยการ → เข้าหน้า leave_admin.html เสมอ
+            const isDirector = (profile.role === 'director' || profile.role === 'deputy');
             let isModuleAdmin = false;
-            if (!isAdmin) {
+            if (!isAdmin && !isDirector) {
                 const { data: mod } = await db.from('core_module_admins')
                     .select('id')
                     .eq('user_id', session.user.id)
@@ -66,7 +68,7 @@
 
             // ✅ เพิ่ม: ตรวจสอบว่าเป็นหัวหน้ากลุ่มสาระฯ หรือไม่ (dynamic)
             let isDeptHead = false;
-            if (!isAdmin && !isModuleAdmin) {
+            if (!isAdmin && !isDirector && !isModuleAdmin) {
                 const { data: headInfo } = await db.from('core_department_heads')
                     .select('personnel_id')   // ✅ ใช้ personnel_id แทน id
                     .eq('personnel_id', session.user.id)
@@ -74,7 +76,7 @@
                 isDeptHead = !!headInfo;
             }
 
-            if (isAdmin || isModuleAdmin) {
+            if (isAdmin || isDirector || isModuleAdmin) {
                 window.location.href = 'leave_admin.html';
             } else if (isDeptHead) {
                 window.location.href = 'leave_dept_head.html';
