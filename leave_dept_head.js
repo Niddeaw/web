@@ -20,7 +20,7 @@ window.pendingLeaves = [];
 window.doneLeaves = [];
 window.pendingDT = null;
 window.doneDT = null;
-window.isSuperAdmin = false;
+window.isDeptSuperAdmin = false;
 
 // ==========================================
 // ✅ ปุ่มนำทาง — leave_dept_head
@@ -28,13 +28,16 @@ window.isSuperAdmin = false;
 // ==========================================
 window.refreshNavButtons = function () {
     const role = window.currentProfile?.role;
-    const allowedRoles = ['super_admin', 'admin', 'director', 'deputy'];
-    const canSee = window.isSuperAdmin || window.headInfo || allowedRoles.includes(role);
+    const adminRoles = ['super_admin', 'admin', 'director', 'deputy'];
+    // ✅ แอดมินจริง = role ผู้บริหาร/แอดมิน หรือเป็น Module Admin ของระบบลา
+    const isRealAdmin = adminRoles.includes(role) || window.isModuleAdmin === true;
 
-    if (canSee) {
-        document.getElementById('btnNavTeacher')?.classList.remove('hidden');
-        document.getElementById('btnNavAdmin')?.classList.remove('hidden');
-    }
+    // ปุ่มโหมดครู: ทุกคนที่อยู่หน้านี้เห็นได้
+    document.getElementById('btnNavTeacher')?.classList.remove('hidden');
+
+    // ปุ่มโหมดแอดมิน: เฉพาะแอดมินจริงเท่านั้น (หัวหน้ากลุ่มสาระฯ ธรรมดาจะไม่เห็น)
+    const btnAdmin = document.getElementById('btnNavAdmin');
+    if (btnAdmin) btnAdmin.classList.toggle('hidden', !isRealAdmin);
 };
 
 // ==========================================
@@ -77,7 +80,7 @@ $(document).ready(async function () {
             return;
         }
 
-        window.isSuperAdmin = isSuperAdmin;
+        window.isDeptSuperAdmin = isSuperAdmin;
         window.headInfo = headInfo;
         window.currentGroupFilter = headInfo?.department_name || null;
 
@@ -134,7 +137,7 @@ window.loadDeptHeadLeaves = async function () {
             .neq('personnel_id', window.currentUser.id)
             .order('created_at', { ascending: false });
 
-        if (window.isSuperAdmin) {
+        if (window.isDeptSuperAdmin) {
             if (window.currentGroupFilter) {
                 // ✅ เปลี่ยนจาก eq เป็น ilike + trim ช่องว่าง
                 query = query.ilike('core_personnel.department', window.currentGroupFilter.trim());
@@ -180,7 +183,7 @@ window.updateStats = function (all) {
 
 window.loadDepartmentTeachersCount = async function () {
     try {
-        const targetDept = window.isSuperAdmin
+        const targetDept = window.isDeptSuperAdmin
             ? window.currentGroupFilter
             : window.headInfo.department_name;
 

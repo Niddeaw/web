@@ -15,6 +15,7 @@ window.currentUserId = null;
 window.currentUserRole = '';
 window.isAdminMode = false;
 window.isModuleAdmin = false;
+window.isDeptHead = false;
 window.systemSettings = null;
 window.allMyLeaves = [];
 window.dataTable = null;
@@ -24,8 +25,17 @@ window.editingOriginalLeaveType = null;
 // ✅ ปุ่มนำทาง — leave_teacher แสดงทุกคน
 // ==========================================
 window.refreshNavButtons = function () {
-    document.getElementById('btnNavDeptHead')?.classList.remove('hidden');
-    document.getElementById('btnNavAdmin')?.classList.remove('hidden');
+    const role = window.currentUserRole;
+    const adminRoles = ['super_admin', 'admin', 'director', 'deputy'];
+    const isRealAdmin = adminRoles.includes(role) || window.isModuleAdmin === true;
+
+    // ปุ่มหัวหน้ากลุ่มฯ: เฉพาะหัวหน้ากลุ่มสาระฯ จริง (หรือแอดมิน)
+    const btnHead = document.getElementById('btnNavDeptHead');
+    if (btnHead) btnHead.classList.toggle('hidden', !(window.isDeptHead || isRealAdmin));
+
+    // ปุ่มโหมดแอดมิน: เฉพาะแอดมินจริงเท่านั้น
+    const btnAdmin = document.getElementById('btnNavAdmin');
+    if (btnAdmin) btnAdmin.classList.toggle('hidden', !isRealAdmin);
 };
 
 // ==========================================
@@ -64,6 +74,12 @@ window.checkAuth = async function () {
     window.currentUserRole = role;
     window.isAdminMode = isAdmin;
     window.isModuleAdmin = await window.hasModuleAccess(role, 'leave', user.id);
+
+    // ✅ ตรวจว่าเป็นหัวหน้ากลุ่มสาระฯ หรือไม่ (ใช้แสดงปุ่มนำทาง)
+    try {
+        const headInfo = await window.getDepartmentHeadInfo(user.id);
+        window.isDeptHead = !!headInfo;
+    } catch (e) { window.isDeptHead = false; }
 
     // ✅ Sync WRKModuleAdmin → sidebar รู้จัก leave
     if (typeof WRKModuleAdmin !== 'undefined') {
@@ -801,4 +817,4 @@ window.onSidebarRendered = function () {
     if (typeof window.refreshNavButtons === 'function') window.refreshNavButtons();
 };
 
-console.log('✅ leave_teacher.js loaded (template-compliant + nav buttons + WRKModuleAdmin)');
+console.log('✅ leave_teacher.js loaded (template-compliant + nav buttons + WRKModuleAdmin)');

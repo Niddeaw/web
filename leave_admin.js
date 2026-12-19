@@ -367,7 +367,7 @@ $(document).ready(async function () {
 
     try {
         const session = await checkSessionAndRole('leave_admin');
-        if (!session) return;
+        if (!session) { Swal.close(); return; }
 
         const { user, personnel, role, isAdmin } = session;
         currentUser = user;
@@ -393,13 +393,19 @@ $(document).ready(async function () {
         sessionStorage.setItem('wrk_leave_is_module_admin', isModuleAdmin ? '1' : '0');
 
         if (!isAdmin && !isModuleAdmin) {
+            // ✅ แสดงหน้าก่อน (กันหน้าขาวจาก opacity-0) และปิด Swal "กำลังตรวจสอบสิทธิ์"
+            document.getElementById('mainBody')?.classList.replace('opacity-0', 'opacity-100');
+            Swal.close();
             await Swal.fire({
                 icon: 'warning',
                 title: 'ไม่มีสิทธิ์เข้าใช้งาน',
-                text: 'คุณไม่ได้รับอนุญาตให้ใช้ระบบจัดการการลา กรุณาติดต่อผู้ดูแลระบบ',
-                confirmButtonText: 'กลับหน้าหลัก'
+                text: 'หน้านี้สำหรับผู้ดูแลระบบการลาเท่านั้น',
+                confirmButtonText: 'ตกลง',
+                allowOutsideClick: false,
+                allowEscapeKey: false
             });
-            window.location.href = 'index.html';
+            // กลับไปหน้า router (leave.html) เพื่อส่งไปหน้าที่ตรงกับสิทธิ์
+            window.location.replace('leave.html');
             return;
         }
 
@@ -452,6 +458,7 @@ $(document).ready(async function () {
 
     } catch (err) {
         console.error('Initialization error:', err);
+        document.getElementById('mainBody')?.classList.replace('opacity-0', 'opacity-100');
         Swal.fire('เกิดข้อผิดพลาด', err.message, 'error');
     }
 });
@@ -3481,4 +3488,4 @@ window.logout = async function () {
     }
 };
 
-console.log('✅ leave_admin.js loaded [PATCHED] — loadSystemSettings + saveSystemSettings upsert + loadDashboardStats fallback + WRKModuleAdmin');
+console.log('✅ leave_admin.js loaded [PATCHED] — loadSystemSettings + saveSystemSettings upsert + loadDashboardStats fallback + WRKModuleAdmin');
