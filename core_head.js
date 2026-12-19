@@ -79,9 +79,6 @@ const coreHeadHTML = `
     <!-- ✅ ตัวช่วย gen SVG + ดาวน์โหลด -->
     <script src="https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.js"></script>
     
-    <!-- ✅ Sidebar Actions Library (โหลดก่อน dashboard_sidebar.js) -->
-    <script src="dashboard_sidebar_actions.js"></script>
-    
     <!-- ✅ Module Admin Helper (ใช้ร่วมทุกโมดูล) -->
     <script src="wrk_module_admin.js"></script>
 `;

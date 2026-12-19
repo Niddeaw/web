@@ -6,6 +6,9 @@
 /* ================= Variables ================= */
 :root{
     --d-primary:#2588e8;
+    --d-primary-hover:#1a75d1;
+    --d-primary-light:#eef7ff;
+    --d-primary-rgb:37, 136, 232;
     --d-bg:#f5f8fc;
     --d-text:#26364a;
     --d-muted:#8492a6;
@@ -82,7 +85,6 @@ body#mainBody{
 }
 .d-nav a:hover{ background:#f1f7ff; color:var(--d-primary); }
 .d-nav a.active{
-    background:linear-gradient(90deg,#2d91ec,#4ba0ef);
     color:#fff;
     box-shadow:0 5px 12px #268be82a;
 }
@@ -359,7 +361,6 @@ body#mainBody{
     font-size:12px;
 }
 .d-btn{
-    background:#2d91ec;
     color:#fff;
     border:0;
     border-radius:8px;
@@ -369,8 +370,6 @@ body#mainBody{
     cursor:pointer;
     transition:background .15s;
 }
-.d-btn:hover{ background:#2580d6; }
-
 /* ================= Leave Widget ================= */
 .d-leave{ border-left:4px solid; padding:10px 10px; }
 .d-leave .d-card-head{ margin-bottom:6px; }
@@ -1121,12 +1120,7 @@ body.d-compact .d-layout{ gap:8px; margin-bottom:9px; }
 /* ============================================================
    🎨 THEME VARIABLES — ค่าเริ่มต้น (จะ override โดย JS)
    ============================================================ */
-:root{
-    --d-primary: #2588e8;
-    --d-primary-hover: #1a75d1;
-    --d-primary-light: #eef7ff;
-    --d-primary-rgb: 37, 136, 232;
-}
+
 
 /* ใช้ --d-primary กับ component หลัก */
 .d-nav a.active,

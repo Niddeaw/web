@@ -375,6 +375,7 @@ async function checkSessionAndRole(moduleName = 'system', allowedRoles = null) {
     window.currentUserRole = role;
     window.currentProfile = personnel;
     window.currentUser = user;
+    window.CURRENT_USER = { auth: user, personnel };   // backward-compat กับโค้ดที่เคยใช้ role_permissions_patch.js
 
     console.log(`⚡ [checkSessionAndRole] ${moduleName}: ${Math.round(performance.now() - t0)} ms (role=${role})`);
 
@@ -513,27 +514,67 @@ window.checkPersonnelStatus = _checkPersonnelStatus;
 window.checkPersonnelRoleFresh = _checkPersonnelRoleFresh;
 
 // ==========================================
-// ✅ [v2.3] Auto-load role_permissions_patch.js
-//    โหลดอัตโนมัติทุกหน้า — ไม่ต้องแก้ 20+ ไฟล์
+// 🔐 Role guards (รวมจาก role_permissions_patch.js)
+// ⚠️ เป็นแค่ UX ฝั่ง client — ต้องมี RLS/RPC บน Supabase ด้วยเสมอ
 // ==========================================
-(function autoLoadRolePermissionsPatch() {
-    if (window.__rolePatchAutoLoaded) return;
-    window.__rolePatchAutoLoaded = true;
+window.isSuperAdmin = () => window.currentUserRole === 'super_admin';
+window.roleLabelTH = (r) => WRK_ROLE_CATALOG.find(x => x.value === r)?.label || r || '-';
 
-    const inject = () => {
-        if (document.querySelector('script[data-role-patch]')) return;
-        const s = document.createElement('script');
-        s.src = 'role_permissions_patch.js';
-        s.setAttribute('data-role-patch', '1');
-        s.defer = true;
-        (document.head || document.documentElement).appendChild(s);
+function _wrapOnce(name, guard) {
+    const orig = window[name];
+    if (typeof orig !== 'function' || orig.__wrapped) return;
+    const wrapped = function (...args) {
+        const blocked = guard.apply(this, args);
+        return blocked !== undefined ? blocked : orig.apply(this, args);
     };
+    wrapped.__wrapped = true;
+    window[name] = wrapped;
+}
 
-    if (document.readyState === 'loading') {
-        document.addEventListener('DOMContentLoaded', inject, { once: true });
-    } else {
-        inject();
+function _supervisionSelector() {
+    return ['#btnSubmitPlan', '#btn-submit-plan', '#btn-submit-teaching-plan', '#submitPlanBtn',
+        'button[data-action="submit-plan"]', 'form#supervisionPlanForm', 'form[data-supervision-plan]',
+        'form[data-teaching-plan]', '#plan-submit-section', '.btn-submit-plan',
+        'button[type="submit"][name*="plan"]', 'button[type="submit"][id*="plan"]'].join(',');
+}
+
+function _applyRoleGuards() {
+    const role = window.currentUserRole;
+    if (!isSuperAdmin()) {
+        document.querySelectorAll('[data-super-admin-only]').forEach(el => { el.style.display = 'none'; });
     }
-})();
+    // ซ่อนปุ่ม "ส่งแผนการสอน" สำหรับผู้นิเทศ (deputy / director)
+    if (!['deputy', 'director'].includes(role)) return;
+    const sel = _supervisionSelector();
+    const isPage = /supervis|teaching|lesson|plan|inspect|นิเทศ|แผน/i.test(location.pathname)
+        || document.body?.dataset?.supervisionPage === 'true' || document.querySelector(sel);
+    if (!isPage) return;
+    document.querySelectorAll(sel).forEach(el => { el.style.display = 'none'; });
+    if (document.getElementById('supervisor-notice')) return;
+    const n = document.createElement('div');
+    n.id = 'supervisor-notice';
+    n.className = 'bg-amber-50 border border-amber-300 text-amber-800 rounded-xl p-4 text-sm flex items-start gap-2 mb-4';
+    n.innerHTML = `<i class="fa-solid fa-shield-halved mt-0.5"></i><div>คุณคือ <b>${role === 'deputy' ? 'รองผู้อำนวยการ' : 'ผู้อำนวยการ'}</b> (ผู้นิเทศการสอน) — ระบบซ่อนปุ่มส่งแผนการสอนไว้ เนื่องจากเป็นหน้าที่ของครูผู้สอน</div>`;
+    (document.querySelector('main, .d-main, #app') || document.body).prepend(n);
+}
 
-console.log('✅ config.js loaded (v2.3 — getSession + cache + RoleSync + auto-patch)');
+function _initRoleGuards() {
+    _wrapOnce('manageModuleAdmins', () => {
+        if (!isSuperAdmin()) return Swal.fire('ไม่มีสิทธิ์', 'เฉพาะ Super Admin เท่านั้นที่กำหนดสิทธิ์ Module Admin ได้', 'warning');
+    });
+    _wrapOnce('savePersonnel', (e) => {
+        const r = document.getElementById('p_role')?.value;
+        if (!isSuperAdmin() && ['admin', 'super_admin'].includes(r)) {
+            e?.preventDefault?.();
+            return Swal.fire('ไม่มีสิทธิ์', 'คุณไม่สามารถกำหนดสิทธิ์เป็น Admin หรือ Super Admin ได้', 'warning');
+        }
+    });
+    let tries = 0;
+    const t = setInterval(() => {                       // รอ checkSessionAndRole ตั้ง role เสร็จ
+        if (window.currentUserRole) { clearInterval(t); _applyRoleGuards(); }
+        else if (++tries > 40) clearInterval(t);
+    }, 300);
+}
+window.addEventListener('load', () => setTimeout(_initRoleGuards, 300));
+
+console.log('✅ config.js loaded (v2.4 — getSession + cache + RoleSync + role guards merged)');

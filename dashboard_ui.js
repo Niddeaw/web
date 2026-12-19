@@ -1,5 +1,5 @@
 /* =======================================================
-   dashboard_ui.js — Sidebar, Topbar, Avatar, Utilities
+   dashboard_ui.js — UI Core + Helpers + Charts + Dashboard Widgets (v3.0 รวม dashboard_charts.js + dashboard_widgets.js)
    เวอร์ชัน 2.1
    + Display Settings v2 (Font 5 ระดับ + Theme 8 สี + Auto Mode)
    + Settings Modal ฉบับเต็ม (auto-inject)
@@ -32,16 +32,12 @@ function setStat(id, v) {
     if (el) el.textContent = v;
 }
 
-/* ---------- Utility: escape HTML ---------- */
-function escapeHtml(str) {
-    if (!str) return '';
-    return str.replace(/[&<>]/g, function (m) {
-        if (m === '&') return '&amp;';
-        if (m === '<') return '&lt;';
-        if (m === '>') return '&gt;';
-        return m;
-    });
-}
+/* ---------- Utility: escape HTML / attribute / JS-arg (ใช้ร่วมทุกไฟล์) ---------- */
+const _HTML_ESC = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };
+function escapeHtml(s) { return s == null ? '' : String(s).replace(/[&<>"']/g, c => _HTML_ESC[c]); }
+function escapeAttr(s) { return escapeHtml(s); }
+// ใช้ใน onclick="fn(${jsArg(x)})" แทนการต่อ string ตรงๆ (กันชื่อที่มี ' หรือ ")
+function jsArg(v) { return escapeHtml(JSON.stringify(v ?? '')); }
 
 /* ---------- Sidebar: mobile toggle ---------- */
 function toggleSidebar(force) {
@@ -85,69 +81,47 @@ function restoreSidebarCollapse() {
     }
 }
 
-/* ---------- User: display name ---------- */
-function setUserDisplayName(user) {
-    if (!user) return;
-    const el = document.getElementById('userName');
-    if (el) el.innerText = `${user.prefix || ''}${user.first_name || ''} ${user.last_name || ''}`.trim();
-}
+/* ---------- User: display name / role / avatar (ที่เดียว) ---------- */
+const _ROLE_TEXT = {
+    super_admin: 'ผู้ดูแลระบบสูงสุด', admin: 'ผู้ดูแลระบบ', director: 'ผู้อำนวยการ',
+    deputy: 'รองผู้อำนวยการ', teacher: 'ครูผู้สอน', staff: 'เจ้าหน้าที่', office: 'เจ้าหน้าที่สำนักงาน'
+};
+function getRoleText(role) { return _ROLE_TEXT[role] || role || 'ผู้ใช้งาน'; }
 
-/* ---------- User: role label (ไทย) ---------- */
-function getRoleText(role) {
-    const map = {
-        super_admin: 'ผู้ดูแลสูงสุด (Super Admin)',
-        admin: 'ผู้ดูแลระบบย่อย (Admin)',
-        director: 'ผู้อำนวยการ',
-        deputy: 'รองผู้อำนวยการ',
-        teacher: 'ครูผู้สอน (Teacher)',
-        staff: 'เจ้าหน้าที่ (Staff)',
-        office: 'เจ้าหน้าที่สำนักงาน (Office)'
-    };
-    return map[role] || role || '';
+function setUserDisplayName(user) {
+    const el = document.getElementById('userName');
+    if (!el || !user) return;
+    el.textContent = `${user.prefix || ''}${user.first_name || ''} ${user.last_name || ''}`.trim() || 'ผู้ใช้งาน';
 }
 
 function updateUserRoleLabel(role) {
     const el = document.getElementById('userRole');
-    if (el) el.innerText = getRoleText(role);
+    if (el) el.textContent = getRoleText(role);
 }
 
-/* ---------- User: avatar + preview ---------- */
 function renderUserAvatar(user) {
     if (!user) return;
-    const avatarImg = document.getElementById('userAvatarImg');
-    const avatarInitial = document.getElementById('userAvatarInitial');
-    const avatarPreview = document.getElementById('userAvatarPreview');
+    const $ = id => document.getElementById(id);
+    const img = $('userAvatarImg'), ini = $('userAvatarInitial'), prev = $('userAvatarPreview');
+    const raw = user.avatar_students_url || user.avatar_staff_url || user.avatar_url
+        || user.profile_image || user.photo_url || user.image_url || user.picture || user.avatar || '';
+    const url = raw && (normalizeGoogleDriveUrl(raw, 200) || raw);
 
-    const avatarUrl = user.avatar_url
-        || user.profile_image
-        || user.photo_url
-        || user.image_url
-        || user.picture
-        || user.avatar
-        || '';
-
-    if (avatarUrl) {
-        if (avatarImg) {
-            avatarImg.src = avatarUrl;
-            avatarImg.alt = `${user.first_name || ''} ${user.last_name || ''}`.trim();
-            avatarImg.style.display = 'block';
-            avatarImg.onerror = () => {
-                avatarImg.style.display = 'none';
-                if (avatarInitial) avatarInitial.style.display = 'block';
-            };
-        }
-        if (avatarInitial) avatarInitial.style.display = 'none';
-        if (avatarPreview) {
-            avatarPreview.src = avatarUrl;
-            avatarPreview.style.display = 'block';
-        }
-    } else {
-        if (avatarImg) avatarImg.style.display = 'none';
-        if (avatarInitial) {
-            avatarInitial.style.display = 'block';
-            avatarInitial.innerText = (user.first_name || '?').charAt(0);
-        }
+    if (!url) {
+        if (ini) { ini.textContent = (user.first_name || '?').charAt(0).toUpperCase(); ini.style.display = 'block'; }
+        if (img) img.style.display = 'none';
+        if (prev) prev.style.display = 'none';
+        return;
     }
+    if (img) {
+        img.src = url;
+        img.alt = `${user.first_name || ''} ${user.last_name || ''}`.trim();
+        img.referrerPolicy = 'no-referrer';
+        Object.assign(img.style, { display: 'block', width: '100%', height: '100%', objectFit: 'cover' });
+        img.onerror = () => { img.onerror = null; img.style.display = 'none'; if (ini) ini.style.display = 'block'; };
+    }
+    if (ini) ini.style.display = 'none';
+    if (prev) { prev.src = url; prev.style.display = 'block'; }
 }
 
 /* ---------- Auth: logout ---------- */
@@ -170,11 +144,6 @@ function handleLogout() {
 
 // ✅ Alias — รองรับ onclick="logout()" ที่ใช้ใน Sidebar config
 window.logout = handleLogout;
-
-/* ---------- Auto-restore collapse on load ---------- */
-document.addEventListener('DOMContentLoaded', () => {
-    restoreSidebarCollapse();
-});
 
 /* ---------- Auto-close mobile sidebar on resize ---------- */
 window.addEventListener('resize', () => {
@@ -645,12 +614,6 @@ function setTodayChip() {
     }
 }
 
-document.addEventListener('DOMContentLoaded', () => {
-    restoreSidebarCollapse();
-    initDisplaySettings();
-    setTodayChip();
-});
-
 /* =======================================================
    🔧 Normalize Google Drive URL
    ======================================================= */
@@ -819,12 +782,14 @@ window.resetDisplaySettings = resetDisplaySettings;
 window.initDisplaySettings = initDisplaySettings;
 window.toggleSettingsMenu = toggleSettingsMenu;
 
-/* ---------- Auto-init ---------- */
-if (document.readyState === 'loading') {
-    document.addEventListener('DOMContentLoaded', initDisplaySettings);
-} else {
+/* ---------- Boot (ครั้งเดียว แทน listener เดิม 3 จุด) ---------- */
+function _wrkBoot() {
+    restoreSidebarCollapse();
     initDisplaySettings();
+    setTodayChip();
 }
+if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', _wrkBoot);
+else _wrkBoot();
 
 /* =======================================================
    🚀 INIT EXTRAS — โหลดลูกเล่นทั้งหมด
@@ -858,3 +823,354 @@ if (typeof window.AutoReminder === 'undefined') window.AutoReminder = undefined;
 if (typeof window.IconAnim === 'undefined') window.IconAnim = undefined;
 
 console.log('✅ dashboard_ui.js loaded (v2.1 + Display Settings v2 + initExtras)');
+
+/* =======================================================
+   📊 Charts (เดิม dashboard_charts.js) — ต้องโหลด Chart.js ก่อน (core_head.js โหลดให้แล้ว)
+   ======================================================= */
+(function () {
+/* =======================================================
+   dashboard_charts.js — Chart.js helpers (ทุกโมดูล)
+   ต้องโหลด Chart.js ก่อนไฟล์นี้
+   ======================================================= */
+
+const chartInstances = {};
+
+/* ---------- สีมาตรฐาน ---------- */
+const CHART_COLORS = {
+    blue:   '#2588e8',
+    green:  '#24b47e',
+    gold:   '#f3a51d',
+    violet: '#8b5eea',
+    rose:   '#f43f5e',
+    cyan:   '#06b6d4',
+    gray:   '#94a3b8',
+    slate:  '#64748b'
+};
+
+/* ---------- ชุดสีสำเร็จรูป ---------- */
+const CHART_PALETTES = {
+    primary: ['#2588e8', '#24b47e', '#f3a51d', '#8b5eea', '#f43f5e', '#06b6d4'],
+    warm:    ['#f97316', '#f59e0b', '#eab308', '#ef4444', '#dc2626', '#b91c1c'],
+    cool:    ['#0ea5e9', '#06b6d4', '#14b8a6', '#10b981', '#6366f1', '#8b5cf6'],
+    pastel:  ['#60a5fa', '#34d399', '#fbbf24', '#a78bfa', '#fb7185', '#22d3ee']
+};
+
+/* ---------- Helper: สร้าง array สี ---------- */
+function buildColorArray(labels, palette) {
+    const p = palette || CHART_PALETTES.primary;
+    return labels.map((_, i) => p[i % p.length]);
+}
+
+/* ---------- Helper: ทำลาย chart เก่า ---------- */
+function destroyChart(canvasId) {
+    if (chartInstances[canvasId]) {
+        chartInstances[canvasId].destroy();
+        delete chartInstances[canvasId];
+    }
+}
+
+/* ---------- Chart: Bar (แนวตั้ง) ---------- */
+function renderBarChart(canvasId, labels, data, label, color) {
+    const canvas = document.getElementById(canvasId);
+    if (!canvas || typeof Chart === 'undefined') return;
+    destroyChart(canvasId);
+    chartInstances[canvasId] = new Chart(canvas, {
+        type: 'bar',
+        data: {
+            labels: labels,
+            datasets: [{
+                label: label,
+                data: data,
+                backgroundColor: color,
+                borderRadius: 6,
+                maxBarThickness: 46
+            }]
+        },
+        options: {
+            responsive: true,
+            maintainAspectRatio: false,
+            plugins: {
+                legend: { display: false },
+                tooltip: {
+                    backgroundColor: 'rgba(30,50,80,.92)',
+                    padding: 10,
+                    cornerRadius: 8,
+                    callbacks: { label: (c) => `${label}: ${c.parsed.y.toLocaleString()}` }
+                }
+            },
+            scales: {
+                y: { beginAtZero: true, ticks: { precision: 0, color: '#8492a6' }, grid: { color: '#eef2f7' } },
+                x: { ticks: { color: '#607188' }, grid: { display: false } }
+            }
+        }
+    });
+}
+
+/* ---------- Chart: Horizontal Bar (แนวนอน) ---------- */
+function renderHorizontalBarChart(canvasId, labels, data, label, color) {
+    const canvas = document.getElementById(canvasId);
+    if (!canvas || typeof Chart === 'undefined') return;
+    destroyChart(canvasId);
+    chartInstances[canvasId] = new Chart(canvas, {
+        type: 'bar',
+        data: {
+            labels: labels,
+            datasets: [{
+                label: label,
+                data: data,
+                backgroundColor: color,
+                borderRadius: 6,
+                maxBarThickness: 26
+            }]
+        },
+        options: {
+            indexAxis: 'y',
+            responsive: true,
+            maintainAspectRatio: false,
+            plugins: {
+                legend: { display: false },
+                tooltip: {
+                    backgroundColor: 'rgba(30,50,80,.92)',
+                    padding: 10,
+                    cornerRadius: 8,
+                    callbacks: { label: (c) => `${label}: ${c.parsed.x.toLocaleString()}` }
+                }
+            },
+            scales: {
+                x: { beginAtZero: true, ticks: { precision: 0, color: '#8492a6' }, grid: { color: '#eef2f7' } },
+                y: { ticks: { color: '#607188', font: { size: 12 } }, grid: { display: false } }
+            }
+        }
+    });
+}
+
+/* ---------- Chart: Pie / Doughnut ---------- */
+function renderPieChart(canvasId, labels, data, label, options = {}) {
+    const canvas = document.getElementById(canvasId);
+    if (!canvas || typeof Chart === 'undefined') return;
+    destroyChart(canvasId);
+    const colors = options.colors || buildColorArray(labels);
+    chartInstances[canvasId] = new Chart(canvas, {
+        type: options.doughnut === false ? 'pie' : 'doughnut',
+        data: {
+            labels: labels,
+            datasets: [{
+                label: label,
+                data: data,
+                backgroundColor: colors,
+                borderWidth: 2,
+                borderColor: '#fff'
+            }]
+        },
+        options: {
+            responsive: true,
+            maintainAspectRatio: false,
+            plugins: {
+                legend: { position: 'bottom', labels: { padding: 12, font: { size: 11 } } },
+                tooltip: {
+                    backgroundColor: 'rgba(30,50,80,.92)',
+                    padding: 10,
+                    cornerRadius: 8,
+                    callbacks: { label: (c) => `${c.label}: ${c.parsed.toLocaleString()}` }
+                }
+            },
+            cutout: options.doughnut === false ? 0 : '62%'
+        }
+    });
+}
+
+/* ---------- Chart: Line ---------- */
+function renderLineChart(canvasId, labels, data, label, color) {
+    const canvas = document.getElementById(canvasId);
+    if (!canvas || typeof Chart === 'undefined') return;
+    destroyChart(canvasId);
+    chartInstances[canvasId] = new Chart(canvas, {
+        type: 'line',
+        data: {
+            labels: labels,
+            datasets: [{
+                label: label,
+                data: data,
+                borderColor: color || CHART_COLORS.blue,
+                backgroundColor: (color || CHART_COLORS.blue) + '22',
+                fill: true,
+                tension: 0.35,
+                pointRadius: 4,
+                pointBackgroundColor: color || CHART_COLORS.blue,
+                pointBorderColor: '#fff',
+                pointBorderWidth: 2,
+                borderWidth: 2.5
+            }]
+        },
+        options: {
+            responsive: true,
+            maintainAspectRatio: false,
+            plugins: {
+                legend: { display: false },
+                tooltip: {
+                    backgroundColor: 'rgba(30,50,80,.92)',
+                    padding: 10,
+                    cornerRadius: 8,
+                    callbacks: { label: (c) => `${label}: ${c.parsed.y.toLocaleString()}` }
+                }
+            },
+            scales: {
+                y: { beginAtZero: true, ticks: { color: '#8492a6' }, grid: { color: '#eef2f7' } },
+                x: { ticks: { color: '#607188' }, grid: { display: false } }
+            }
+        }
+    });
+}
+Object.assign(window, { chartInstances, CHART_COLORS, CHART_PALETTES, buildColorArray, destroyChart, renderBarChart, renderHorizontalBarChart, renderPieChart, renderLineChart });
+})();
+
+
+/* =======================================================
+   📅 Dashboard Widgets (เดิม dashboard_widgets.js) — export เฉพาะหน้าที่มีตารางกิจกรรม (index)
+   ======================================================= */
+(function () {
+/* =======================================================
+   dashboard_widgets.js — Calendar + Search
+   ต้องโหลด calendar_manager.js ก่อน (getEventsByMonthYear)
+   ======================================================= */
+
+let dashCurrentYear = new Date().getFullYear() + 543;
+let dashCurrentMonth = new Date().getMonth();
+
+/* ---------- Populate year dropdown ---------- */
+function populateYearSelect() {
+    const yearSelect = document.getElementById('yearSelect');
+    if (!yearSelect) return;
+    const startYear = dashCurrentYear - 1;
+    const endYear = dashCurrentYear + 3;
+    yearSelect.innerHTML = '';
+    for (let y = startYear; y <= endYear; y++) {
+        const option = document.createElement('option');
+        option.value = y;
+        option.textContent = y;
+        if (y === dashCurrentYear) option.selected = true;
+        yearSelect.appendChild(option);
+    }
+}
+
+/* ---------- Format วันที่แบบไทย ---------- */
+function formatThaiDate(date) {
+    if (!date || isNaN(date.getTime())) return '-';
+    const day = date.getDate();
+    const monthNames = ['ม.ค.', 'ก.พ.', 'มี.ค.', 'เม.ย.', 'พ.ค.', 'มิ.ย.',
+                        'ก.ค.', 'ส.ค.', 'ก.ย.', 'ต.ค.', 'พ.ย.', 'ธ.ค.'];
+    const month = monthNames[date.getMonth()];
+    const year = date.getFullYear() + 543;
+    return `${day} ${month} ${year}`;
+}
+
+/* ---------- สี badge ตามกลุ่ม ---------- */
+function getDeptColorClass(dept) {
+    const colors = {
+        academic:  'bg-blue-100 text-blue-700',
+        budget:    'bg-green-100 text-green-700',
+        personnel: 'bg-purple-100 text-purple-700',
+        general:   'bg-orange-100 text-orange-700'
+    };
+    return colors[dept] || 'bg-gray-100 text-gray-700';
+}
+
+/* ---------- ชื่อกลุ่ม (ไทย) ---------- */
+const DEPT_NAMES = {
+    academic:  'วิชาการ',
+    budget:    'แผนงานและงบประมาณ',
+    personnel: 'บริหารงานบุคคล',
+    general:   'บริหารทั่วไป'
+};
+
+/* ---------- แปลง 'YYYY-MM-DD' เป็น Date เวลาท้องถิ่น (กันวันเพี้ยนจาก UTC) ---------- */
+function parseLocalYMD(ymd) {
+    const [y, m, d] = String(ymd).slice(0, 10).split('-').map(Number);
+    return new Date(y, m - 1, d);
+}
+
+/* ---------- โหลดปฏิทิน (ตัวโหลดเดียว ใช้ร่วมกับ Mini Calendar) ----------
+   แจ้ง Mini Calendar ผ่าน CustomEvent:
+     'dashboard:events-loading' {yearBE, month}
+     'dashboard:events-loaded'  {yearBE, month, events}
+*/
+let dashLoadToken = 0;
+
+async function loadEventsByMonth() {
+    const yearEl = document.getElementById('yearSelect');
+    const monthEl = document.getElementById('monthSelect');
+    const tbody = document.getElementById('calendarEventsTableBody');
+    if (!yearEl || !monthEl || !tbody) return;
+
+    const year = parseInt(yearEl.value);   // พ.ศ.
+    const month = parseInt(monthEl.value);
+    if (isNaN(year) || isNaN(month)) return;
+
+    const token = ++dashLoadToken;         // กันผลของเดือนเก่ามาทับเดือนใหม่
+    window.dispatchEvent(new CustomEvent('dashboard:events-loading', { detail: { yearBE: year, month } }));
+
+    tbody.innerHTML = '<tr><td colspan="4" class="text-center py-8 text-gray-400"><i class="fa-solid fa-circle-notch fa-spin mr-2"></i>กำลังโหลด...</td></tr>';
+
+    try {
+        const events = await getEventsByMonthYear(year, month);
+        if (token !== dashLoadToken) return;
+
+        if (document.getElementById('statEvents')) {
+            setStat('statEvents', events.length);
+        }
+
+        window.dispatchEvent(new CustomEvent('dashboard:events-loaded', { detail: { yearBE: year, month, events } }));
+
+        if (!events.length) {
+            tbody.innerHTML = '<tr><td colspan="4" class="text-center py-8 text-gray-500">ไม่มีกิจกรรมในเดือนนี้</td></tr>';
+            return;
+        }
+
+        tbody.innerHTML = events.map(ev => {
+            const startText = formatThaiDate(parseLocalYMD(ev.start_date));
+            const dateText = ev.end_date
+                ? `${startText} - ${formatThaiDate(parseLocalYMD(ev.end_date))}`
+                : startText;
+            const deptLabel = DEPT_NAMES[ev.dept_key] || ev.dept_key;
+            return `
+                <tr class="border-b border-gray-100 hover:bg-gray-50 transition">
+                    <td class="py-3 px-4 whitespace-nowrap">${dateText}</td>
+                    <td class="py-3 px-4"><span class="px-2 py-1 text-xs rounded-full whitespace-nowrap ${getDeptColorClass(ev.dept_key)}">${deptLabel}</span></td>
+                    <td class="py-3 px-4 font-medium text-gray-800">${escapeHtml(ev.title)}</td>
+                    <td class="py-3 px-4 text-gray-600">${typeof DOMPurify !== 'undefined' ? DOMPurify.sanitize(ev.description || '-') : (ev.description || '-')}</td>
+                </tr>
+            `;
+        }).join('');
+    } catch (err) {
+        if (token !== dashLoadToken) return;
+        console.error(err);
+        if (document.getElementById('statEvents')) setStat('statEvents', '-');
+        tbody.innerHTML = '<tr><td colspan="4" class="text-center py-8 text-red-500">ไม่สามารถโหลดข้อมูลได้</td></tr>';
+    }
+}
+
+/* ---------- เปิดใช้งาน widget ทั้งหมด ---------- */
+function initDashboardWidgets(options = {}) {
+    populateYearSelect();
+
+    const todayChip = document.getElementById('todayChip');
+    if (todayChip) {
+        todayChip.textContent = new Date().toLocaleDateString('th-TH', {
+            day: 'numeric', month: 'long', year: 'numeric'
+        });
+    }
+
+    const monthEl = document.getElementById('monthSelect');
+    if (monthEl) monthEl.value = dashCurrentMonth;
+
+    const btn = document.getElementById('btnLoadCalendar');
+    if (btn) btn.addEventListener('click', loadEventsByMonth);
+
+    if (options.autoLoad !== false) {
+        loadEventsByMonth();
+    }
+}
+if (document.getElementById('calendarEventsTableBody')) {
+    Object.assign(window, { DEPT_NAMES, populateYearSelect, formatThaiDate, getDeptColorClass, parseLocalYMD, loadEventsByMonth, initDashboardWidgets });
+}
+})();

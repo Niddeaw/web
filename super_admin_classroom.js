@@ -108,8 +108,8 @@ async function loadClassrooms() {
                     <td class="py-3 px-4 text-gray-700 font-medium">${adv1}</td>
                     <td class="py-3 px-4 text-gray-600 text-sm">${adv2}</td>
                     <td class="py-3 px-4 text-center whitespace-nowrap">
-                        <button onclick="editClassroom('${cls.id}', '${cls.academic_year}', '${cls.semester}', '${cls.grade_level}', '${cls.room_number}', '${cls.study_plan || ''}', '${cls.adviser_id_1 || ''}', '${cls.adviser_id_2 || ''}')" class="text-yellow-600 hover:text-yellow-800 text-sm font-bold px-2 py-1 rounded-md hover:bg-yellow-100 transition-colors"><i class="fa-solid fa-pen-to-square"></i> แก้ไข</button>
-                        <button onclick="deleteClassroom('${cls.id}', 'ม.${cls.grade_level}/${cls.room_number}')" class="text-red-600 hover:text-red-800 text-sm font-bold px-2 py-1 ml-1 rounded-md hover:bg-red-100 transition-colors"><i class="fa-solid fa-trash-can"></i> ลบ</button>
+                        <button onclick="editClassroom(${jsArg(cls.id)}, ${jsArg(cls.academic_year)}, ${jsArg(cls.semester)}, ${jsArg(cls.grade_level)}, ${jsArg(cls.room_number)}, ${jsArg(cls.study_plan || '')}, ${jsArg(cls.adviser_id_1 || '')}, ${jsArg(cls.adviser_id_2 || '')})" class="text-yellow-600 hover:text-yellow-800 text-sm font-bold px-2 py-1 rounded-md hover:bg-yellow-100 transition-colors"><i class="fa-solid fa-pen-to-square"></i> แก้ไข</button>
+                        <button onclick="deleteClassroom(${jsArg(cls.id)}, ${jsArg('ม.' + cls.grade_level + '/' + cls.room_number)})" class="text-red-600 hover:text-red-800 text-sm font-bold px-2 py-1 ml-1 rounded-md hover:bg-red-100 transition-colors"><i class="fa-solid fa-trash-can"></i> ลบ</button>
                     </td>
                 </tr>`;
             }).join('');
@@ -358,8 +358,8 @@ async function loadStudents() {
                     <td class="py-3 px-4 text-gray-800 font-medium">${fullName}</td>
                     <td class="py-3 px-4 text-center">${stBadge}</td>
                     <td class="py-3 px-4 text-center whitespace-nowrap">
-                        <button onclick="editSingleStudent('${enr.id}', '${enr.student_number || ''}', '${std.student_id_card || ''}', '${std.national_id || ''}', '${std.prefix || ''}', '${safeFname}', '${safeLname}', '${enr.status || 'ปกติ'}', '${std.avatar_students_url || ''}', '${std.id}')" class="text-yellow-600 hover:text-yellow-800 text-sm font-bold px-2 rounded hover:bg-yellow-100"><i class="fa-solid fa-pen-to-square"></i> แก้ไข</button>
-                        <button onclick="deleteSingleStudent('${enr.id}', '${safeFname}')" class="text-red-600 hover:text-red-800 text-sm font-bold px-2 ml-1 rounded hover:bg-red-100 transition-colors"><i class="fa-solid fa-trash-can"></i> ลบ</button>
+                        <button onclick="editSingleStudent(${jsArg(enr.id)}, ${jsArg(enr.student_number || '')}, ${jsArg(std.student_id_card || '')}, ${jsArg(std.national_id || '')}, ${jsArg(std.prefix || '')}, ${jsArg(std.first_name || '')}, ${jsArg(std.last_name || '')}, ${jsArg(enr.status || 'ปกติ')}, ${jsArg(std.avatar_students_url || '')}, ${jsArg(std.id)})" class="text-yellow-600 hover:text-yellow-800 text-sm font-bold px-2 rounded hover:bg-yellow-100"><i class="fa-solid fa-pen-to-square"></i> แก้ไข</button>
+                        <button onclick="deleteSingleStudent(${jsArg(enr.id)}, ${jsArg(std.first_name || '')})" class="text-red-600 hover:text-red-800 text-sm font-bold px-2 ml-1 rounded hover:bg-red-100 transition-colors"><i class="fa-solid fa-trash-can"></i> ลบ</button>
                     </td>
                 </tr>`;
             }).join('');
@@ -1179,7 +1179,7 @@ async function searchGlobalStudents(keyword) {
                         <select class="room-select" data-student-id="${s.id}" data-enroll-id="${enrollId}" data-current-room="${currentRoomId}"></select>
                     </td>
                     <td class="p-2 border border-gray-300 text-center">
-                        <button onclick="deleteGlobalStudent('${s.id}', '${safeFname}')" 
+                        <button onclick="deleteGlobalStudent(${jsArg(s.id)}, ${jsArg(s.first_name || '')})" 
                             class="bg-red-50 text-red-600 hover:bg-red-500 hover:text-white h-8 w-8 rounded-full transition-colors">
                             <i class="fas fa-trash"></i>
                         </button>

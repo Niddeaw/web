@@ -54,10 +54,10 @@ async function loadPersonnel() {
                     <td class="py-3 px-4 text-gray-600 font-medium">${p.email}</td>
                     <td class="py-3 px-4 text-center">${roleBadge}</td>
                     <td class="py-3 px-4 text-center whitespace-nowrap">
-                        <button onclick="manageModuleAdmins('${p.id}', '${p.first_name} ${p.last_name}')" class="text-emerald-600 hover:text-emerald-800 text-sm font-bold px-2 py-1 rounded hover:bg-emerald-100 transition-colors" title="แต่งตั้งแอดมินระบบย่อย"><i class="fa-solid fa-user-shield"></i></button>
-                        <button onclick="resetTeacherPassword('${p.id}', '${p.first_name} ${p.last_name}')" class="text-orange-500 hover:text-orange-700 text-sm font-bold px-2 py-1 rounded hover:bg-orange-100 transition-colors" title="รีเซ็ตรหัสผ่าน"><i class="fa-solid fa-key"></i></button>
-                        <button onclick="editPersonnel('${p.id}')" class="text-blue-600 hover:text-blue-800 text-sm font-bold px-2 py-1 rounded hover:bg-blue-100 transition-colors"><i class="fa-solid fa-pen-to-square"></i> แก้ไข</button>
-                        <button onclick="deletePersonnel('${p.id}', '${p.first_name} ${p.last_name}')" class="text-red-600 hover:text-red-800 text-sm font-bold px-2 py-1 ml-1 rounded hover:bg-red-100 transition-colors"><i class="fa-solid fa-trash-can"></i> ลบ</button>
+                        <button onclick="manageModuleAdmins(${jsArg(p.id)}, ${jsArg(p.first_name + ' ' + p.last_name)})" class="text-emerald-600 hover:text-emerald-800 text-sm font-bold px-2 py-1 rounded hover:bg-emerald-100 transition-colors" title="แต่งตั้งแอดมินระบบย่อย"><i class="fa-solid fa-user-shield"></i></button>
+                        <button onclick="resetTeacherPassword(${jsArg(p.id)}, ${jsArg(p.first_name + ' ' + p.last_name)})" class="text-orange-500 hover:text-orange-700 text-sm font-bold px-2 py-1 rounded hover:bg-orange-100 transition-colors" title="รีเซ็ตรหัสผ่าน"><i class="fa-solid fa-key"></i></button>
+                        <button onclick="editPersonnel(${jsArg(p.id)})" class="text-blue-600 hover:text-blue-800 text-sm font-bold px-2 py-1 rounded hover:bg-blue-100 transition-colors"><i class="fa-solid fa-pen-to-square"></i> แก้ไข</button>
+                        <button onclick="deletePersonnel(${jsArg(p.id)}, ${jsArg(p.first_name + ' ' + p.last_name)})" class="text-red-600 hover:text-red-800 text-sm font-bold px-2 py-1 ml-1 rounded hover:bg-red-100 transition-colors"><i class="fa-solid fa-trash-can"></i> ลบ</button>
                     </td>
                 </tr>
                 `;

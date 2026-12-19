@@ -544,10 +544,10 @@ const NotificationCenter = {
             <div class="w-10 h-10 rounded-xl flex items-center justify-center flex-shrink-0" style="background:${color}15; color:${color};"><i class="fas ${icon}"></i></div>
             <div class="flex-1 min-w-0">
                 <div class="flex items-start justify-between gap-2 mb-0.5">
-                    <div class="font-bold text-slate-800 text-sm">${n.title || ''}</div>
+                    <div class="font-bold text-slate-800 text-sm">${escapeHtml(n.title)}</div>
                     <div class="text-[10px] text-slate-400 whitespace-nowrap">${timeAgo}</div>
                 </div>
-                ${n.description ? `<div class="text-xs text-slate-500 leading-relaxed">${n.description}</div>` : ''}
+                ${n.description ? `<div class="text-xs text-slate-500 leading-relaxed">${escapeHtml(n.description)}</div>` : ''}
                 ${actionsHtml ? `<div class="flex gap-2 mt-2">${actionsHtml}</div>` : ''}
             </div>
         </div>`;
@@ -776,7 +776,7 @@ async function initExtras() {
                         menus.push({
                             id: a.id || `menu-${menus.length}`,
                             title: label, subtitle: href || 'กดเพื่อเข้าใช้งาน', icon: 'fa-arrow-right',
-                            onSelect: () => { if (href) window.location.href = href; else if (onclick) eval(onclick); GlobalSearch.close(); }
+                            onSelect: () => { GlobalSearch.close(); if (href) window.location.href = href; else a.click(); }
                         });
                     }
                 });

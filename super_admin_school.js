@@ -258,10 +258,7 @@ async function toggleMicroService(moduleId, isChecked) {
 
         showToast(isChecked ? 'success' : 'warning', isChecked ? 'เปิดใช้งานระบบแล้ว' : 'ปิดระบบชั่วคราว');
 
-        // ✅ Reload หน้าปัจจุบัน เพื่อให้ Sidebar อัปเดตทันที
-        setTimeout(() => {
-            window.location.reload();
-        }, 1200);
+        await loadMicroServices();   // ไม่ต้อง reload — หน้าอื่นรับ broadcast เอง
 
     } catch (err) {
         console.error(err);
