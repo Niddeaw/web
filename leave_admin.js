@@ -1317,6 +1317,7 @@ function renderTable() {
 // ==========================================
 function matchesQuickFilter(l, mode) {
     if (!l || l.status !== 'รออนุมัติ') return false;      // เฉพาะใบลาที่ยังรออนุมัติ
+    if (mode === 'admin') return !l.ack_admin;             // ยังไม่ได้รับทราบโดยแอดมิน
     if (mode === 'deputy') return !l.ack_deputy;           // ยังไม่ได้รับทราบโดยรองผอ.
     if (mode === 'director') return true;                  // ยังไม่ได้อนุมัติ
     return true;
@@ -1338,6 +1339,10 @@ function registerQuickFilter() {
 }
 registerQuickFilter();
 
+function canUseAdminQuickFilter() {
+    return currentUserRole === 'super_admin' || currentUserRole === 'admin';
+}
+
 function canUseDeputyQuickFilter() {
     if (currentUserRole === 'super_admin') return true;
     if (currentUserRole !== 'deputy') return false;
@@ -1350,16 +1355,25 @@ function canUseDirectorQuickFilter() {
 }
 
 function updateQuickFilterUI() {
+    const btnAdmin = document.getElementById('btnQfAdmin');
     const btnDeputy = document.getElementById('btnQfDeputy');
     const btnDirector = document.getElementById('btnQfDirector');
+    const showAdmin = canUseAdminQuickFilter();
     const showDeputy = canUseDeputyQuickFilter();
     const showDirector = canUseDirectorQuickFilter();
 
     // ถ้าสิทธิ์ไม่ตรงกับตัวกรองที่เปิดอยู่ → ยกเลิก
-    if ((activeQuickFilter === 'deputy' && !showDeputy) || (activeQuickFilter === 'director' && !showDirector)) {
+    if ((activeQuickFilter === 'admin' && !showAdmin) || (activeQuickFilter === 'deputy' && !showDeputy) || (activeQuickFilter === 'director' && !showDirector)) {
         activeQuickFilter = null;
     }
 
+    if (btnAdmin) {
+        btnAdmin.style.display = showAdmin ? 'inline-flex' : 'none';
+        const n = allLeavesData.filter(l => matchesQuickFilter(l, 'admin')).length;
+        const c = document.getElementById('qfAdminCount'); if (c) c.textContent = n;
+        btnAdmin.classList.toggle('ring-4', activeQuickFilter === 'admin');
+        btnAdmin.classList.toggle('ring-teal-300', activeQuickFilter === 'admin');
+    }
     if (btnDeputy) {
         btnDeputy.style.display = showDeputy ? 'inline-flex' : 'none';
         const n = allLeavesData.filter(l => matchesQuickFilter(l, 'deputy')).length;
@@ -3607,4 +3621,4 @@ window.logout = async function () {
     }
 };
 
-console.log('✅ leave_admin.js loaded [PATCHED] — loadSystemSettings + saveSystemSettings upsert + loadDashboardStats fallback + WRKModuleAdmin');
+console.log('✅ leave_admin.js loaded [PATCHED] — loadSystemSettings + saveSystemSettings upsert + loadDashboardStats fallback + WRKModuleAdmin');
