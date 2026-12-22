@@ -1182,15 +1182,19 @@ async function loadClassroomOverview(classroomId) {
     const endDateObj = (new Date() > new Date(termEnd)) ? new Date(termEnd) : new Date();
     const endDateStr = toLocalDateStr(endDateObj);
 
-    let totalWeekdays = 0;
-    let current = new Date(termStart);
-    const end = new Date(endDateStr);
-    while (current <= end) {
-        const day = current.getDay();
-        if (day !== 0 && day !== 6) totalWeekdays++;
-        current.setDate(current.getDate() + 1);
+    // ✅ คำนวณ "วันที่ควรเช็คชื่อ" ชุดเดียว ใช้ร่วมกันทั้ง 3 ตัวเลข
+    //    (หักทั้งวันหยุด และ เสาร์-อาทิตย์ ตามการตั้งค่า check_only_weekdays)
+    const shouldCheckDates = new Set();
+    for (let d = new Date(termStart); d <= endDateObj; d.setDate(d.getDate() + 1)) {
+        const ds = toLocalDateStr(d);
+        const dow = d.getDay();
+        const isWeekend = (dow === 0 || dow === 6);
+        const isHoliday = holidayList.some(h => h.holiday_date === ds);
+        const shouldCheck = (!moduleSettings.check_only_weekdays || !isWeekend) && !isHoliday;
+        if (shouldCheck) shouldCheckDates.add(ds);
     }
-    document.getElementById('total-days-count').textContent = totalWeekdays;
+
+    document.getElementById('total-days-count').textContent = shouldCheckDates.size;
 
     const { data: checked } = await db
         .from('homeroom_attendance')
@@ -1199,23 +1203,15 @@ async function loadClassroomOverview(classroomId) {
         .gte('check_date', termStart)
         .lte('check_date', termEnd);
 
-    let allCheckedDates = checked?.map(d => d.check_date) || [];
+    const allCheckedDates = checked?.map(d => d.check_date) || [];
 
+    // ✅ "เช็คแล้ว" = เฉพาะวันที่ควรเช็ค + มี record จริง
     checkedDatesList = [...new Set(
-        allCheckedDates.filter(d => d >= termStart && d <= endDateStr)
+        allCheckedDates.filter(d => shouldCheckDates.has(d))
     )].sort();
 
-    missingDatesList = [];
-    for (let d = new Date(termStart); d <= endDateObj; d.setDate(d.getDate() + 1)) {
-        const ds = toLocalDateStr(d);
-        const dow = d.getDay();
-        const isWeekend = (dow === 0 || dow === 6);
-        const isHoliday = holidayList.some(h => h.holiday_date === ds);
-
-        if ((!moduleSettings.check_only_weekdays || !isWeekend) && !isHoliday && !checkedDatesList.includes(ds)) {
-            missingDatesList.push(ds);
-        }
-    }
+    // ✅ "ลืม/ขาด" = วันที่ควรเช็ค แต่ยังไม่มี record
+    missingDatesList = [...shouldCheckDates].filter(d => !checkedDatesList.includes(d));
 
     document.getElementById('days-checked-count').textContent = checkedDatesList.length;
     document.getElementById('missing-days-count').textContent = missingDatesList.length;
