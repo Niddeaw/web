@@ -58,6 +58,27 @@ function requireAdmin(role, isAdminMode, customMessage = null) {
     return true;
 }
 
+// ==========================================
+// 🔒 แจ้งเตือนเมื่อไม่มีสิทธิ์ แล้วกลับหน้าหลัก
+// ==========================================
+// หน้าที่ตั้ง body เป็น opacity-0 ไว้ ต้องให้มองเห็นตอนมี SweetAlert ไม่เช่นนั้นจะเป็นหน้าขาว
+const _swalVisibleStyle = document.createElement('style');
+_swalVisibleStyle.textContent = 'body.swal2-shown { opacity: 1 !important; }';
+document.head.appendChild(_swalVisibleStyle);
+
+async function denyPageAccess(message) {
+    await Swal.fire({
+        icon: 'error',
+        title: 'ไม่มีสิทธิ์เข้าใช้งาน',
+        text: message,
+        confirmButtonText: 'กลับหน้าหลัก',
+        backdrop: '#f1f5f9',          // ทึบ เพื่อบังเนื้อหาด้านหลัง
+        allowOutsideClick: false,
+        allowEscapeKey: false
+    });
+    window.location.replace('index.html');
+}
+
 async function hasModuleAccess(role, moduleId, userId) {
     if (WRK_ROLES.ADMIN.includes(role)) return true;
     if (WRK_ROLES.TEACHER.includes(role) || WRK_ROLES.OFFICE.includes(role)) {
@@ -435,6 +456,7 @@ window.isOfficeUser          = isOfficeUser;
 window.canManageSettings     = canManageSettings;
 window.requiresModulePermission = requiresModulePermission;
 window.requireAdmin          = requireAdmin;
+window.denyPageAccess        = denyPageAccess;
 window.hasModuleAccess       = hasModuleAccess;
 window.applyVisibilityByRole = applyVisibilityByRole;
 window.updateToggleModeUI    = updateToggleModeUI;

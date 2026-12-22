@@ -49,7 +49,7 @@ function updateUIBasedOnRole() {
     }
 
     // guidance มี 2 mode: ครู / แอดมิน
-    const canAdmin = ['super_admin', 'admin', 'director', 'deputy'].includes(role) || isModuleAdmin;
+    const canAdmin = window.canManageSettings(role);
     window._guidanceCanSeeAdmin = canAdmin;
 
     // ปุ่ม Mode (topbar)
@@ -151,9 +151,9 @@ $(document).ready(async function () {
         currentUserRole = role;
         isAdminMode = isAdmin;
 
-        isModuleAdmin = await window.hasModuleAccess(role, 'guidance', user.id);
-        if (!isAdmin && !isModuleAdmin) {
-            window.location.replace('guidance_teacher.html');
+        // เข้าได้เฉพาะ super_admin / admin
+        if (!window.canManageSettings(role)) {
+            await window.denyPageAccess('หน้านี้สำหรับ Super Admin และ Admin เท่านั้น');
             return;
         }
 

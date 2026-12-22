@@ -44,7 +44,7 @@ function updateUIBasedOnRole() {
         return;
     }
 
-    const canAdmin = ['super_admin', 'admin', 'director', 'deputy'].includes(role) || isModuleAdmin;
+    const canAdmin = window.canManageSettings(role);
     window._guidanceCanSeeAdmin = canAdmin;
 
     // ปุ่ม Mode (topbar)
@@ -138,29 +138,18 @@ $(document).ready(async function () {
         currentUserRole = role;
         isAdminMode = isAdmin;
 
-        // ✅ Parallel: module access + teacher check
-        const [moduleAccess, teacherCheck] = await Promise.all([
-            window.hasModuleAccess(role, 'guidance', user.id),
-            db.from('guidance_teachers').select('teacher_id').eq('teacher_id', user.id).maybeSingle()
-        ]);
-
-        isModuleAdmin = moduleAccess;
-
-        if (!teacherCheck.data) {
-            await Swal.fire('ปฏิเสธการเข้าถึง', 'คุณยังไม่ได้รับสิทธิ์เป็นครูแนะแนว', 'error');
-            window.location.replace('index.html');
-            return;
-        }
-
-        const isTeacherMode = localStorage.getItem('activeMode') === 'teacher';
-        if (window.isAdminUser(role, isAdminMode) && !isTeacherMode) {
-            if (isModuleAdmin) {
-                window.location.replace('guidance_admin.html');
+        // super_admin / admin เข้าได้เลย นอกนั้นต้องเป็นครูแนะแนว
+        if (!window.canManageSettings(role)) {
+            const { data: teacher, error } = await db.from('guidance_teachers')
+                .select('teacher_id').eq('teacher_id', user.id).maybeSingle();
+            if (error) throw error;
+            if (!teacher) {
+                await window.denyPageAccess('หน้านี้สำหรับครูแนะแนว, Admin และ Super Admin เท่านั้น');
                 return;
             }
         }
 
-                setUserDisplayName(personnel);
+        setUserDisplayName(personnel);
         updateUserRoleLabel(role);
         renderUserAvatar(personnel);
 
