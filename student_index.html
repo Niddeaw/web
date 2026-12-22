@@ -5,14 +5,35 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>หน้าหลักนักเรียน | WRK System</title>
-    <script src="core_head.js"></script>
-    <script src="config.js"></script>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="theme-color" content="#2588e8">
+    <link rel="icon" href="https://i.ibb.co/94wLv5v/WRK-PNG-200px.png">
+    <link href="https://fonts.googleapis.com/css2?family=Anuphan:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.7.2/css/all.min.css">
+    <script defer src="https://cdn.tailwindcss.com" onload="tailwind.config={darkMode:'class',theme:{extend:{colors:{primary:{50:'#eef2ff',100:'#e0e7ff',500:'#11e8e0',600:'#25d8f5',700:'#6ac4f6'}},fontFamily:{sans:['Anuphan','sans-serif']}}}}"></script>
+    <script defer src="https://code.jquery.com/jquery-3.7.1.min.js"></script>
+    <script defer src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+    <script defer src="https://cdn.jsdelivr.net/npm/sweetalert2@11"></script>
+    <script defer src="config.js"></script>
+
     <link rel="stylesheet" href="style.css">
     <link href="https://unpkg.com/aos@2.3.1/dist/aos.css" rel="stylesheet">
     <script src="https://unpkg.com/aos@2.3.1/dist/aos.js"></script>
 </head>
 
 <body class="min-h-screen pb-10 relative">
+    <div id="pageLoader" role="status" style="position:fixed;inset:0;z-index:1000;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;background:#f5f8fc;color:#26364a;font-family:'Anuphan',sans-serif">
+        <div style="width:48px;height:48px;border:5px solid #dcecff;border-top-color:#2588e8;border-radius:50%;animation:spin 1s linear infinite"></div>
+        <b style="font-size:20px">Loading...</b>
+        <span>กำลังโหลดหน้าเว็บไซต์</span>
+    </div>
+    <style>@keyframes spin { to { transform: rotate(360deg) } }</style>
+    <script>
+        function hideLoader() { document.getElementById('pageLoader')?.remove(); }
+        setTimeout(hideLoader, 15000);
+    </script>
+
     <script>
         AOS.init({ duration: 600, once: true });
     </script>
@@ -342,6 +363,7 @@
             const { data: { session }, error: sessionError } = await db.auth.getSession();
 
             if (!session) {
+                hideLoader();
                 Swal.fire({
                     icon: 'warning', title: 'กรุณาเข้าสู่ระบบ',
                     text: 'คุณยังไม่ได้เข้าสู่ระบบ กรุณา Login ก่อนใช้งาน', confirmButtonColor: '#3b82f6'
@@ -361,6 +383,7 @@
                 academic_year,
                 classroom_id,
                 core_classrooms (
+                    academic_year,
                     grade_level,
                     room_number
                 )
@@ -370,6 +393,7 @@
                 .single();
 
             if (studentError || !student) {
+                hideLoader();
                 await db.auth.signOut();
                 Swal.fire({
                     icon: 'error', title: 'ไม่พบข้อมูลนักเรียน',
@@ -393,7 +417,7 @@
             let currentEnrollment = null;
             if (student.student_enrollments && student.student_enrollments.length > 0) {
                 if (currentAcademicYear) {
-                    currentEnrollment = student.student_enrollments.find(e => e.academic_year == currentAcademicYear);
+                    currentEnrollment = student.student_enrollments.find(e => (e.core_classrooms?.academic_year || e.academic_year) == currentAcademicYear);
                 }
                 if (!currentEnrollment) {
                     currentEnrollment = student.student_enrollments[0]; // fallback
@@ -433,6 +457,14 @@
             }
 
             renderSystems();
+            hideLoader();
+
+            const room = currentEnrollment?.core_classrooms;
+            showWelcome({
+                name: fullName,
+                avatar: student.avatar_students_url,
+                lines: [`เลขประจำตัว ${studentSid}`, room && `ชั้นม.${room.grade_level}/${room.room_number}`]
+            });
         }
 
         // ⭐ ฟังก์ชันสลับรูปโปรไฟล์ / ไอคอน จบการศึกษา

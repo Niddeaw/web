@@ -338,6 +338,14 @@
         // ---------- ป้องกันการกดซ้ำ ----------
         let isSubmitting = false;
 
+        function goAfterLogin(url) {
+            try { sessionStorage.setItem('wrk_welcome', '1'); } catch (e) { }
+            clearAuthPersonnelCache();
+            Swal.fire({ title: 'Loading...', text: 'กำลังโหลดหน้าเว็บไซต์', allowOutsideClick: false, showConfirmButton: false, didOpen: () => Swal.showLoading() });
+            window.location.href = url;
+        }
+        window.addEventListener('pageshow', e => { if (e.persisted) Swal.close(); });
+
         // ==============================
         // 🎓 ระบบ Login นักเรียน
         // ==============================
@@ -393,8 +401,7 @@
                                     }
                                     Swal.fire('เกิดข้อผิดพลาด', 'ไม่สามารถสร้างบัญชีได้: ' + signUpError.message, 'error');
                                 } else {
-                                    Swal.fire({ icon: 'success', title: 'เข้าสู่ระบบสำเร็จ', timer: 1000, showConfirmButton: false });
-                                    setTimeout(() => { window.location.href = 'student_index.html'; }, 1000);
+                                    goAfterLogin('student_index.html');
                                 }
                             } else {
                                 Swal.fire('เข้าสู่ระบบไม่สำเร็จ', 'รหัสนักเรียนหรือรหัสผ่านไม่ถูกต้อง', 'error');
@@ -406,8 +413,7 @@
                 } else {
                     // Login สำเร็จ
                     await logUserAction('LOGIN', 'AUTH');
-                    Swal.fire({ icon: 'success', title: 'เข้าสู่ระบบสำเร็จ', timer: 1000, showConfirmButton: false });
-                    setTimeout(() => { window.location.href = 'student_index.html'; }, 1000);
+                    goAfterLogin('student_index.html');
                 }
             } catch (e) {
                 Swal.fire('ข้อผิดพลาดระบบ', 'ไม่สามารถเชื่อมต่อระบบได้ กรุณาลองใหม่', 'error');
@@ -446,8 +452,7 @@
                 } else {
                     // ✅ เพิ่มบรรทัดนี้: บันทึก Log การเข้าสู่ระบบ
                     await logUserAction('LOGIN', 'AUTH');
-                    Swal.fire({ icon: 'success', title: 'เข้าสู่ระบบสำเร็จ', timer: 1000, showConfirmButton: false });
-                    setTimeout(() => { window.location.href = 'index.html'; }, 1000);
+                    goAfterLogin('index.html');
                 }
             } catch (e) {
                 Swal.fire('ข้อผิดพลาดระบบ', 'ไม่สามารถเชื่อมต่อระบบได้ กรุณาลองใหม่', 'error');

@@ -9,15 +9,27 @@
          ============================================================ -->
     <link rel="preconnect" href="https://scyyqsxbxokripljamzl.supabase.co" crossorigin>
     <link rel="preconnect" href="https://cdn.tailwindcss.com">
-    <link rel="preconnect" href="https://cdn.datatables.net">
     <link rel="preconnect" href="https://cdn.jsdelivr.net">
     <link rel="dns-prefetch" href="https://fonts.googleapis.com">
     <link rel="dns-prefetch" href="https://fonts.gstatic.com">
     <link rel="dns-prefetch" href="https://cdnjs.cloudflare.com">
     <link rel="dns-prefetch" href="https://i.ibb.co">
 
-    <script src="core_head.js"></script>
-    <script src="config.js"></script>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="theme-color" content="#2588e8">
+    <link rel="icon" href="https://i.ibb.co/94wLv5v/WRK-PNG-200px.png">
+    <link href="https://fonts.googleapis.com/css2?family=Anuphan:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.7.2/css/all.min.css">
+    <script defer src="https://cdn.tailwindcss.com" onload="tailwind.config={darkMode:'class',theme:{extend:{colors:{primary:{50:'#eef2ff',100:'#e0e7ff',500:'#11e8e0',600:'#25d8f5',700:'#6ac4f6'}},fontFamily:{sans:['Anuphan','sans-serif']}}}}"></script>
+    <script defer src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+    <script defer src="https://cdn.jsdelivr.net/npm/sweetalert2@11"></script>
+    <script defer src="https://cdnjs.cloudflare.com/ajax/libs/dayjs/1.11.9/dayjs.min.js"></script>
+    <script defer src="https://cdnjs.cloudflare.com/ajax/libs/dayjs/1.11.9/locale/th.js"></script>
+    <script defer src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <script defer src="wrk_module_admin.js"></script>
+    <script defer src="config.js"></script>
+
 
     <link rel="stylesheet" href="style.css">
     <link rel="stylesheet" href="dashboard.css">
@@ -119,7 +131,18 @@
     </style>
 </head>
 
-<body class="text-gray-800 min-h-screen opacity-0 transition-opacity duration-500" id="mainBody">
+<body class="text-gray-800 min-h-screen" id="mainBody">
+    <div id="pageLoader" role="status" style="position:fixed;inset:0;z-index:1000;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;background:#f5f8fc;color:#26364a;font-family:'Anuphan',sans-serif">
+        <div style="width:48px;height:48px;border:5px solid #dcecff;border-top-color:#2588e8;border-radius:50%;animation:spin 1s linear infinite"></div>
+        <b style="font-size:20px">Loading...</b>
+        <span>กำลังโหลดหน้าเว็บไซต์</span>
+    </div>
+    <style>@keyframes spin { to { transform: rotate(360deg) } }</style>
+    <script>
+        function hideLoader() { document.getElementById('pageLoader')?.remove(); }
+        setTimeout(hideLoader, 15000);
+    </script>
+
 
     <div id="portalView" class="hidden">
         <div class="d-app">
@@ -632,7 +655,7 @@
                 breadcrumb: [{ label: 'หน้าหลัก' }]
             });
             if (typeof initIndexBirthdayNotification === 'function') {
-                await initIndexBirthdayNotification();
+                initIndexBirthdayNotification();
             }
         }
 
@@ -715,7 +738,16 @@
 
                 // 4) แสดงหน้าเว็บ (แสดงเร็วที่สุด)
                 document.getElementById('portalView').classList.remove('hidden');
-                document.getElementById('mainBody').classList.replace('opacity-0', 'opacity-100');
+                hideLoader();
+                showWelcome({
+                    name: `${currentUser.prefix || ''}${currentUser.first_name} ${currentUser.last_name}`,
+                    avatar: currentUser.avatar_url,
+                    lines: [
+                        currentUser.position && `ตำแหน่ง ${currentUser.position}`,
+                        currentUser.academic_standing && !['-', 'ไม่มี', 'ไม่มีวิทยฐานะ'].includes(currentUser.academic_standing.trim())
+                            && `วิทยฐานะ ${currentUser.academic_standing}`
+                    ]
+                });
 
                 // 5) 🚀 UI updates + Fire-and-forget tasks (ไม่ block)
                 updateUI();
@@ -742,8 +774,8 @@
 
             } catch (err) {
                 console.error('❌ Init error:', err);
-                // ✅ กันหน้าเว็บค้างขาว
-                document.getElementById('mainBody').classList.replace('opacity-0', 'opacity-100');
+                hideLoader();
+                document.getElementById('portalView').classList.remove('hidden');
             } finally {
                 restoreSidebarCollapse();
             }
@@ -874,11 +906,6 @@
                 updateBreadcrumb();
             }
             if (!q && currentView === 'search') {
-                if (!document.querySelector('.main-tab-btn.active')) switchToHome();
-                else { currentView = 'modules'; updateBreadcrumb(); }
-                return;
-            }
-            if (!q && currentView === 'modules' && !document.querySelector('.main-tab-btn.active')) {
                 switchToHome();
                 return;
             }
@@ -981,8 +1008,8 @@
                     ${badgeHtml}
                 </div>
                 <div class="flex-1">
-                    <h3 class="text-lg font-bold text-gray-800 mb-1.5">${app.title}</h3>
-                    <p class="text-sm text-gray-500 leading-relaxed">${app.desc}</p>
+                    <h3 class="text-lg font-bold text-gray-800 mb-1.5">${escapeHtml(app.title)}</h3>
+                    <p class="text-sm text-gray-500 leading-relaxed">${escapeHtml(app.desc)}</p>
                 </div>
                 <div class="mt-5 pt-4 border-t border-gray-100 flex items-center text-sm font-bold ${isLocked ? 'text-gray-400' : 'text-blue-600 group-hover:text-blue-700'}">
                     ${isLocked ? 'ระบบถูกล็อก' : 'เข้าใช้งานระบบ <i class="fa-solid fa-arrow-right ml-1"></i>'}
@@ -1005,6 +1032,17 @@
             } catch (err) { console.warn('loadSchoolSettings error:', err); }
         }
 
+        // Supabase คืนสูงสุด 1,000 แถวต่อครั้ง จึงต้องดึงเป็นช่วง
+        async function fetchAllRows(build) {
+            const all = [];
+            for (let from = 0; ; from += 1000) {
+                const res = await build().range(from, from + 999);
+                if (res.error) return res;
+                all.push(...res.data);
+                if (res.data.length < 1000) return { data: all, error: null };
+            }
+        }
+
         async function loadDashboardStats() {
             try {
                 if (!CURRENT_ACADEMIC_YEAR || !CURRENT_SEMESTER) {
@@ -1018,11 +1056,12 @@
 
                 // 🚀 PARALLEL: students + personnel 2 queries
                 const [enrollRes, personnelCountRes, personnelGroupRes] = await Promise.all([
-                    db.from('student_enrollments')
+                    fetchAllRows(() => db.from('student_enrollments')
                         .select(`student_id, status, core_classrooms!inner ( grade_level, academic_year, semester )`)
                         .eq('core_classrooms.academic_year', CURRENT_ACADEMIC_YEAR)
                         .eq('core_classrooms.semester', CURRENT_SEMESTER)
-                        .eq('status', ENROLLMENT_STATUS),
+                        .eq('status', ENROLLMENT_STATUS)
+                        .order('id')),
                     db.from(PERSONNEL_TABLE).select('*', { count: 'exact', head: true }).or('is_deleted.is.null,is_deleted.eq.false'),
                     db.from(PERSONNEL_TABLE).select('position').or('is_deleted.is.null,is_deleted.eq.false')
                 ]);
@@ -1228,7 +1267,7 @@
                                 ${(p.first_name || '?').charAt(0)}
                             </div>
                             <div class="min-w-0 flex-1">
-                                <p class="font-bold text-slate-800 text-sm truncate">${p.prefix || ''}${p.first_name} ${p.last_name}</p>
+                                <p class="font-bold text-slate-800 text-sm truncate">${p.prefix || ''}${escapeHtml(p.first_name)} ${escapeHtml(p.last_name)}</p>
                                 <p class="text-[11px] text-slate-500 truncate">${p.position || '-'} | ${p.department || '-'}</p>
                             </div>
                             <div class="text-2xl flex-shrink-0">🎂</div>
@@ -1279,7 +1318,7 @@
                                                 ${(p.first_name || '?').charAt(0)}
                                             </div>
                                             <div class="min-w-0 flex-1">
-                                                <p class="font-semibold text-slate-800 text-sm truncate">${p.prefix || ''}${p.first_name} ${p.last_name}</p>
+                                                <p class="font-semibold text-slate-800 text-sm truncate">${p.prefix || ''}${escapeHtml(p.first_name)} ${escapeHtml(p.last_name)}</p>
                                                 <p class="text-[10px] text-slate-400 truncate">${p.position || '-'} | ${p.department || '-'}</p>
                                             </div>
                                             <div class="text-xs font-bold text-amber-600 flex-shrink-0">${dateStr}</div>
@@ -1391,14 +1430,14 @@
                             </div>
                             <div class="min-w-0 flex-1">
                                 <div class="flex justify-between items-start mb-1">
-                                    <h4 class="text-sm font-bold text-gray-800 truncate pr-2" title="${item.title}">${item.title}</h4>
+                                    <h4 class="text-sm font-bold text-gray-800 truncate pr-2" title="${escapeHtml(item.title)}">${escapeHtml(item.title)}</h4>
                                     <span class="text-[10px] font-semibold bg-white text-blue-600 px-2 py-0.5 rounded border border-blue-200 whitespace-nowrap">${startTime} - ${endTime}</span>
                                 </div>
-                                <p class="text-xs text-gray-600 truncate"><i class="fas fa-door-open text-gray-400 mr-1"></i> ${item.mr_rooms?.room_name || 'ไม่ระบุห้อง'}</p>
+                                <p class="text-xs text-gray-600 truncate"><i class="fas fa-door-open text-gray-400 mr-1"></i> ${escapeHtml(item.mr_rooms?.room_name || 'ไม่ระบุห้อง')}</p>
                                 <div class="flex items-center justify-between mt-2">
                                     <div class="flex items-center gap-1.5">
                                         <span class="text-[10px] font-bold px-2 py-0.5 rounded ${dateBadgeClass}">${dateStr}</span>
-                                        <span class="text-[10px] text-gray-500 truncate max-w-[80px]"><i class="fas fa-user-circle mr-0.5"></i>${item.responsible_person}</span>
+                                        <span class="text-[10px] text-gray-500 truncate max-w-[80px]"><i class="fas fa-user-circle mr-0.5"></i>${escapeHtml(item.responsible_person)}</span>
                                     </div>
                                     ${statusBadge}
                                 </div>
@@ -1427,7 +1466,7 @@
         //    ตัวโหลดเดียวคือ loadEventsByMonth() (dashboard_widgets.js)
         //    ซึ่งจะส่ง event 'dashboard:events-loading' / 'dashboard:events-loaded' มาให้ที่นี่
         // ============================================================
-        let miniCalDate = dayjs().startOf('month');
+        let miniCalDate;
         let miniCalendarEvents = {};   // { 'YYYY-MM-DD': [ {title, category, description, start_date, end_date} ] }
 
         const MC_THAI_MONTHS = ['มกราคม', 'กุมภาพันธ์', 'มีนาคม', 'เมษายน', 'พฤษภาคม', 'มิถุนายน', 'กรกฎาคม', 'สิงหาคม', 'กันยายน', 'ตุลาคม', 'พฤศจิกายน', 'ธันวาคม'];
@@ -1588,7 +1627,7 @@
             renderMiniCalendar();
         });
 
-        document.addEventListener('DOMContentLoaded', renderMiniCalendar);
+        document.addEventListener('DOMContentLoaded', () => { miniCalDate = miniCalDate || dayjs().startOf('month'); renderMiniCalendar(); });
     </script>
 </body>
 

@@ -245,14 +245,16 @@ async function checkSessionAndRole(moduleName = 'system', allowedRoles = null) {
     // ✅ [ใหม่] 2) ตรวจสอบสถานะบุคลากร "สด" ทุกครั้ง (ไม่ใช้ cache)
     //     เพื่อให้การเปลี่ยนสถานะมีผลทันที
     // ==========================================
-    const liveStatusRaw = await _checkPersonnelStatus(user.id);
+    // query เดียว ได้ทั้งข้อมูล สถานะ และ role ล่าสุด (เดิม 3 รอบ)
+    const { data: fresh, error: pErr } = await db
+        .from('core_personnel')
+        .select('id, prefix, first_name, last_name, role, email, avatar_url, position, academic_standing, department, personnel_status')
+        .eq('id', user.id)
+        .maybeSingle();
+    const personnel = fresh || (pErr ? _readPersonnelCache(user.id) : null);
+    if (fresh) _writePersonnelCache(user.id, fresh);
+    const liveStatus = personnel?.personnel_status || 'ปกติ';
     const BLOCKED_LOGIN_STATUSES = ['เกษียณอายุ', 'ย้าย', 'ลาออก'];
-
-    // ✅ ถ้าตรวจสอบไม่ได้ (null) → fail-open + log (ใช้งานต่อได้)
-    const liveStatus = liveStatusRaw === null ? 'ปกติ' : liveStatusRaw;
-    if (liveStatusRaw === null) {
-        console.warn(`⚠️ [checkSessionAndRole] ไม่สามารถตรวจสอบสถานะของ ${user.id} ได้ — ใช้ค่า default "ปกติ"`);
-    }
 
     if (BLOCKED_LOGIN_STATUSES.includes(liveStatus)) {
         const statusLabels = {
@@ -294,42 +296,10 @@ async function checkSessionAndRole(moduleName = 'system', allowedRoles = null) {
         return null;
     }
 
-    // ✅ 3) ลอง cache personnel (สำหรับข้อมูลอื่นๆ)
-    let personnel = _readPersonnelCache(user.id);
-
     if (!personnel) {
-        const { data, error } = await db
-            .from('core_personnel')
-            .select('id, prefix, first_name, last_name, role, email, avatar_url, position, department, personnel_status')
-            .eq('id', user.id)
-            .single();
-
-        if (error || !data) {
-            await Swal.fire('ไม่พบข้อมูล', 'กรุณาติดต่อผู้ดูแลระบบ', 'error');
-            window.location.href = 'login.html';
-            return null;
-        }
-        personnel = data;
-        _writePersonnelCache(user.id, personnel);
-    }
-
-    // ✅ อัปเดตสถานะใน cache ให้ตรงกับค่าสด
-    personnel.personnel_status = liveStatus;
-
-    // ==========================================
-    // ✅ [v2.3 NEW] RoleSync — Always verify role from DB
-    //    bypass cache ทั้งหมด: ถ้า role ใน DB ต่างจาก cache → ใช้ค่า DB
-    //    แก้ปัญหา: Deputy → แสดงเป็น Admin เพราะ cache เก่า
-    // ==========================================
-    try {
-        const freshRole = await _checkPersonnelRoleFresh(user.id);
-        if (freshRole && freshRole !== personnel.role) {
-            console.warn(`[RoleSync] Role changed: "${personnel.role}" → "${freshRole}" (using DB)`);
-            personnel.role = freshRole;
-            _writePersonnelCache(user.id, personnel);
-        }
-    } catch (e) {
-        console.warn('[RoleSync] verify error:', e);
+        await Swal.fire('ไม่พบข้อมูล', 'กรุณาติดต่อผู้ดูแลระบบ', 'error');
+        window.location.href = 'login.html';
+        return null;
     }
 
     const role = personnel.role;
@@ -578,3 +548,32 @@ function _initRoleGuards() {
 window.addEventListener('load', () => setTimeout(_initRoleGuards, 300));
 
 console.log('✅ config.js loaded (v2.4 — getSession + cache + RoleSync + role guards merged)');
+
+// ==========================================
+// 👋 SweetAlert ต้อนรับหลังเข้าสู่ระบบ (แสดงครั้งเดียว ปิดอัตโนมัติ)
+// ==========================================
+window.showWelcome = function ({ name, lines = [], avatar }) {
+    try {
+        if (!sessionStorage.getItem('wrk_welcome')) return;
+        sessionStorage.removeItem('wrk_welcome');
+    } catch (e) { return; }
+
+    const esc = s => String(s ?? '').replace(/[&<>"']/g, m => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[m]));
+    let url = avatar || '';
+    const drive = url.match(/drive\.google\.com\/(?:file\/d\/|.*[?&]id=)([\w-]{10,})/);
+    if (drive) url = `https://lh3.googleusercontent.com/d/${drive[1]}=w300`;
+    const fallback = `https://ui-avatars.com/api/?size=240&background=dcecff&color=2679c9&name=${encodeURIComponent(name)}`;
+
+    Swal.fire({
+        html: `
+            <img src="${esc(url || fallback)}" data-fallback="${esc(fallback)}" alt="รูปโปรไฟล์" referrerpolicy="no-referrer"
+                 onerror="this.onerror=null;this.src=this.dataset.fallback"
+                 style="width:120px;height:150px;border-radius:10%;object-fit:cover;margin:0 auto 16px;border:4px solid #dcecff">
+            <div style="font-size:20px;font-weight:700;color:#1e3a8a">ยินดีต้อนรับ</div>
+            <div style="font-size:18px;font-weight:600;margin:4px 0">${esc(name)}</div>
+            ${lines.filter(Boolean).map(t => `<div style="font-size:14px;color:#64748b">${esc(t)}</div>`).join('')}`,
+        timer: 5000,
+        timerProgressBar: true,
+        showConfirmButton: false
+    });
+};

@@ -197,26 +197,17 @@ async function getEventsByMonthYear(yearBE, monthIndex) {
     const { data: configs, error: cfgErr } = await db.from('calendar_config').select('*');
     if (cfgErr) throw cfgErr;
 
-    let allEvents = [];
-
-    // 1. Google Calendar (academic)
+    // ดึง Google Calendar และกิจกรรมภายในพร้อมกัน
     const academicCfg = configs.find(c => c.dept_key === 'academic');
-    if (academicCfg?.is_active && academicCfg.source_type === 'google' && academicCfg.google_calendar_id && academicCfg.google_api_key) {
-        const googleEvents = await fetchGoogleCalendarEvents(
-            academicCfg.google_calendar_id,
-            academicCfg.google_api_key,
-            startOfMonth,
-            endOfMonth
-        );
-        allEvents.push(...googleEvents);
-    }
-
-    // 2. Internal events (ทุกกลุ่มที่เปิดใช้งาน)
+    const useGoogle = academicCfg?.is_active && academicCfg.source_type === 'google'
+        && academicCfg.google_calendar_id && academicCfg.google_api_key;
     const internalDepts = configs.filter(c => c.is_active && c.dept_key !== 'academic').map(c => c.dept_key);
-    if (internalDepts.length) {
-        const internalEvents = await fetchInternalEvents(internalDepts, startOfMonth, endOfMonth);
-        allEvents.push(...internalEvents);
-    }
+
+    const [googleEvents, internalEvents] = await Promise.all([
+        useGoogle ? fetchGoogleCalendarEvents(academicCfg.google_calendar_id, academicCfg.google_api_key, startOfMonth, endOfMonth) : [],
+        internalDepts.length ? fetchInternalEvents(internalDepts, startOfMonth, endOfMonth) : []
+    ]);
+    const allEvents = [...googleEvents, ...internalEvents];
 
     allEvents.sort((a, b) => String(a.start_date).localeCompare(String(b.start_date)));
     return allEvents;
