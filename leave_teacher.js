@@ -310,7 +310,7 @@ window.renderTable = function () {
                 pdfHtml = `<button onclick="window.generateLeavePDF('${l.id}', window.systemSettings)" class="bg-blue-50 text-blue-600 hover:bg-blue-500 hover:text-white px-2 py-1.5 rounded-lg transition shadow-sm mr-1" title="สร้างใบลา (PDF)"><i class="fas fa-print"></i></button>`;
             }
 
-            let btnHtml = pdfHtml;
+            let btnHtml = `<button type="button" onclick="window.trackLeaveStatus('${l.id}')" class="bg-indigo-50 text-indigo-600 hover:bg-indigo-500 hover:text-white px-2 py-1.5 rounded-lg transition shadow-sm mr-1" title="ติดตามสถานะ"><i class="fas fa-route text-xs"></i></button>` + pdfHtml;
             if (l.status === 'รออนุมัติ') {
                 btnHtml += `<button onclick="window.editLeave('${l.id}')" class="text-yellow-600 hover:text-yellow-700 bg-yellow-50 px-2 py-1.5 rounded-lg transition shadow-sm mr-1" title="แก้ไขใบลา"><i class="fas fa-pen text-xs"></i></button>
                             <button onclick="window.deleteLeave('${l.id}')" class="text-rose-500 hover:text-rose-700 bg-rose-50 px-2 py-1.5 rounded-lg transition shadow-sm" title="ลบใบลา"><i class="fas fa-trash text-xs"></i></button>`;
@@ -817,4 +817,117 @@ window.onSidebarRendered = function () {
     if (typeof window.refreshNavButtons === 'function') window.refreshNavButtons();
 };
 
-console.log('✅ leave_teacher.js loaded (template-compliant + nav buttons + WRKModuleAdmin)');
+console.log('✅ leave_teacher.js loaded (template-compliant + nav buttons + WRKModuleAdmin)');
+
+// ==========================================
+// 💬 ติดต่อแอดมินระบบการลา (LINE)
+// ==========================================
+window.contactLeaveAdmin = function () {
+    Swal.fire({
+        title: 'ติดต่อแอดมินระบบการลา',
+        html: `
+            <img src="line-leave-admin.jpg" alt="QR Code เพิ่มเพื่อน LINE" style="width:220px;max-width:100%;margin:0 auto 12px">
+            <div style="font-size:15px">LINE ID: <b>@489yzbkt</b></div>
+            <a href="https://lin.ee/tOjybynX" target="_blank" rel="noopener" style="display:inline-block;margin-top:6px;color:#2563eb;text-decoration:underline">https://lin.ee/tOjybynX</a><br>
+            <a href="https://lin.ee/tOjybynX" target="_blank" rel="noopener" style="display:inline-block;margin-top:14px;background:#06c755;color:#fff;font-weight:700;padding:10px 24px;border-radius:12px"><i class="fab fa-line"></i> เพิ่มเพื่อน</a>`,
+        showConfirmButton: false,
+        showCloseButton: true
+    });
+};
+
+// ==========================================
+// 🧭 ติดตามสถานะใบลา
+// ==========================================
+const _trackEsc = s => String(s ?? '').replace(/[&<>"']/g, m => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[m]));
+const _trackDate = (v, time = false) => v
+    ? new Date(v).toLocaleDateString('th-TH', { day: 'numeric', month: 'short', year: 'numeric', ...(time && String(v).length > 10 ? { hour: '2-digit', minute: '2-digit' } : {}) })
+    : '';
+
+// ลำดับขั้นตอนตามประเภทบุคลากรของผู้ลา
+function _trackSteps(l, heads) {
+    const info = { ...l, core_personnel: window.currentProfile };
+    const steps = [{ label: 'ส่งใบลา', done: true, at: l.submitted_date || l.created_at }];
+
+    if (window.needsAcademicAckByLeave(info, heads)) {
+        steps.push({ label: 'รองผู้อำนวยการกลุ่มบริหารวิชาการรับทราบ', done: l.ack_academic, at: l.ack_academic_at });
+    } else if (l.ack_head || window.needsHeadAckByDept(info, heads)) {
+        steps.push({ label: 'หัวหน้ากลุ่มสาระฯ รับทราบ', done: l.ack_head, at: l.ack_head_at });
+    }
+    steps.push(
+        { label: 'แอดมินระบบการลาตรวจสอบ', done: l.ack_admin, at: l.ack_admin_at },
+        { label: 'รองผู้อำนวยการรับทราบ', done: l.ack_deputy, at: l.ack_deputy_at },
+        {
+            label: l.status === 'ไม่อนุมัติ' ? 'ผู้อำนวยการ: ไม่อนุมัติ' : 'ผู้อำนวยการอนุมัติ',
+            done: l.status !== 'รออนุมัติ', rejected: l.status === 'ไม่อนุมัติ',
+            at: l.approved_date || l.approved_at
+        }
+    );
+    return steps;
+}
+
+async function _showTrackDetail(l, heads) {
+    const steps = _trackSteps(l, heads);
+    const pending = l.status === 'รออนุมัติ';
+    const current = pending ? steps.findIndex(s => !s.done) : -1;
+
+    const rows = steps.map((s, i) => {
+        const [color, icon, text] = s.rejected ? ['#e11d48', 'fa-xmark', 'ไม่อนุมัติ']
+            : s.done ? ['#059669', 'fa-check', 'เรียบร้อย']
+            : i === current ? ['#d97706', 'fa-hourglass-half', 'กำลังรอขั้นตอนนี้']
+            : ['#94a3b8', 'fa-minus', pending ? 'ยังไม่ถึง' : 'ไม่ได้บันทึกการรับทราบ'];
+        return `<li style="display:flex;gap:12px;padding:8px 0">
+            <span style="flex:none;width:30px;height:30px;border-radius:50%;background:${color};color:#fff;display:grid;place-items:center"><i class="fas ${icon}"></i></span>
+            <span><b style="font-size:14px">${s.label}</b><br>
+            <span style="font-size:12px;color:${color}">${text}${s.done && s.at ? ' · ' + _trackDate(s.at, true) : ''}</span></span>
+        </li>`;
+    }).join('');
+
+    const res = await Swal.fire({
+        title: 'ติดตามสถานะใบลา',
+        html: `<div style="text-align:left">
+            <div style="background:#f1f5f9;border-radius:12px;padding:10px 14px;font-size:13px">
+                <b>${_trackEsc(l.type)}</b> · ${l.is_half_day ? 0.5 : l.total_days} วัน<br>
+                ${_trackDate(l.start_date)} - ${_trackDate(l.end_date)}
+            </div>
+            <ul style="margin-top:8px">${rows}</ul>
+            ${l.status === 'ไม่อนุมัติ' && l.reject_comment ? `<div style="color:#be123c;font-size:13px">เหตุผล: ${_trackEsc(l.reject_comment)}</div>` : ''}
+        </div>`,
+        confirmButtonText: 'ปิด',
+        showDenyButton: true,
+        denyButtonText: 'เลือกใบลาอื่น',
+        denyButtonColor: '#64748b'
+    });
+    if (res.isDenied) window.trackLeaveStatus();
+}
+
+window.trackLeaveStatus = async function (id) {
+    Swal.fire({ title: 'กำลังตรวจสอบสถานะ...', allowOutsideClick: false, didOpen: () => Swal.showLoading() });
+    const [leaveRes, headRes] = await Promise.all([
+        db.from('leave_requests').select('*').eq('personnel_id', window.currentUser.id).order('created_at', { ascending: false }),
+        db.from('core_department_heads').select('*')
+    ]);
+    if (leaveRes.error || headRes.error) return Swal.fire('เกิดข้อผิดพลาด', (leaveRes.error || headRes.error).message, 'error');
+
+    const leaves = leaveRes.data || [];
+    const heads = headRes.data || [];
+    if (id) {
+        const one = leaves.find(x => String(x.id) === String(id));
+        return one ? _showTrackDetail(one, heads) : Swal.fire('ไม่พบใบลา', 'กรุณารีเฟรชหน้าแล้วลองใหม่', 'info');
+    }
+    if (!leaves.length) return Swal.fire('ยังไม่มีใบลา', '', 'info');
+
+    const colors = { 'อนุมัติ': '#059669', 'ไม่อนุมัติ': '#e11d48', 'รออนุมัติ': '#d97706' };
+    Swal.fire({
+        title: 'เลือกใบลาที่ต้องการติดตาม',
+        html: `<div style="max-height:55vh;overflow-y:auto">${leaves.map((l, i) => `
+            <button type="button" data-track="${i}" style="display:block;width:100%;text-align:left;border:1px solid #e2e8f0;border-radius:12px;padding:10px 14px;margin-bottom:8px">
+                <b style="font-size:14px">ขอลาวันที่ ${_trackDate(l.start_date)}${l.end_date !== l.start_date ? ' - ' + _trackDate(l.end_date) : ''}</b><br>
+                <span style="font-size:12px;color:#64748b">${_trackEsc(l.type)} · </span>
+                <span style="font-size:12px;font-weight:700;color:${colors[l.status] || '#64748b'}">${_trackEsc(l.status)}</span>
+            </button>`).join('')}</div>`,
+        showConfirmButton: false,
+        showCloseButton: true,
+        didOpen: popup => popup.querySelectorAll('[data-track]').forEach(btn =>
+            btn.addEventListener('click', () => _showTrackDetail(leaves[btn.dataset.track], heads)))
+    });
+};
