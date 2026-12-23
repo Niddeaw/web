@@ -103,10 +103,11 @@ window.loadSchoolInfo = async function () {
 // ==========================================
 window.loadTripSystemSettings = async function () {
     const { data } = await db.from('core_system_modules').select('settings').eq('module_id', 'government_trip').single();
-    window.systemSettings = data?.settings || {
+    window.systemSettings = {
         fiscal_year: (new Date().getFullYear() + 543).toString(),
         eval_round: '1',
         gas_url: '', slide_template_id: '', pdf_folder_id: '', evidence_folder_id: ''
+        ,...(data?.settings || {})
     };
     const badge = document.getElementById('fiscal-badge');
     if (badge) badge.textContent = `ปีงบประมาณ ${window.systemSettings.fiscal_year} (รอบที่ ${window.systemSettings.eval_round})`;

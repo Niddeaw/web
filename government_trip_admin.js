@@ -144,7 +144,7 @@ $(document).ready(async function () {
 
         window.refreshTripAdminNavButtons();
 
-        Swal.close();
+        if (Swal.isLoading()) Swal.close();
         document.getElementById('mainBody').classList.replace('opacity-0', 'opacity-100');
     } catch (err) {
         console.error('Init error:', err);
@@ -412,17 +412,56 @@ window.removeTripModuleAdmin = async function (id) {
 // ==========================================
 // Dashboard Stats
 // ==========================================
+// ==========================================
+// ตัวกรองปีงบประมาณ/รอบ (กันรายการหายเมื่อค่าตั้งค่าไม่ตรงกับใบที่บันทึกไว้)
+// ==========================================
+let tripPeriod = null; // null = ใช้รอบปัจจุบันตามการตั้งค่า
+
+function pickTripPeriod(all) {
+    const keyOf = t => `${t.fiscal_year || ''}|${t.eval_round || ''}`;
+    const label = k => { const [y, r] = k.split('|'); return y ? `ปีงบ ${y} รอบ ${r || '-'}` : 'ไม่ระบุปี/รอบ'; };
+    const current = keyOf(tripSystemSettings);
+    const counts = {};
+    all.forEach(t => { counts[keyOf(t)] = (counts[keyOf(t)] || 0) + 1; });
+
+    const fallback = !counts[current] && all.length > 0;
+    const selected = tripPeriod || (fallback ? 'all' : current);
+
+    let box = document.getElementById('trip-period-box');
+    const anchor = document.getElementById('adminTripTable');
+    if (!box && anchor) {
+        box = document.createElement('div');
+        box.id = 'trip-period-box';
+        box.className = 'mb-3 flex flex-wrap items-center gap-3 text-sm';
+        box.innerHTML = '<select id="filter-trip-period" class="border border-slate-200 rounded-xl px-3 py-2 font-bold"></select><span id="trip-period-note" class="text-amber-700"></span>';
+        (anchor.closest('.overflow-x-auto') || anchor).before(box);
+        box.querySelector('select').addEventListener('change', e => { tripPeriod = e.target.value; loadTripDashboardStats(); });
+    }
+    if (box) {
+        const keys = [...new Set([current, ...Object.keys(counts).sort().reverse()])];
+        const select = box.querySelector('select');
+        select.innerHTML = '';
+        keys.forEach(k => select.add(new Option(`${label(k)}${k === current ? ' (ปัจจุบัน)' : ''} : ${counts[k] || 0} รายการ`, k)));
+        select.add(new Option(`ทุกปี/ทุกรอบ : ${all.length} รายการ`, 'all'));
+        select.value = selected;
+        box.querySelector('span').textContent = !all.length
+            ? 'ฐานข้อมูลไม่ส่งรายการกลับมาเลย: ยังไม่มีใบขอ หรือสิทธิ์ (RLS) ไม่อนุญาตให้บัญชีนี้อ่าน'
+            : (fallback && !tripPeriod ? `ไม่มีรายการใน${label(current)} จึงแสดงทุกปี/ทุกรอบ` : '');
+    }
+    return selected === 'all' ? all : all.filter(t => keyOf(t) === selected);
+}
+
 async function loadTripDashboardStats() {
     try {
         if (!tripSystemSettings || !tripSystemSettings.fiscal_year) {
             await loadTripSystemSettings();
         }
 
-        const { data, error } = await db.from('government_trip_requests')
+        const { data: all, error } = await db.from('government_trip_requests')
             .select('*, core_personnel!personnel_id(prefix, first_name, last_name, department, position, role)')
-            .eq('fiscal_year', tripSystemSettings.fiscal_year)
-            .eq('eval_round', tripSystemSettings.eval_round);
-
+            .order('created_at', { ascending: false });
+        if (error) throw error;
+        const data = pickTripPeriod(all || []);
         allTripsData = (data || []).filter(t => t.status !== 'ไม่อนุมัติ');
         window.allTripsData = allTripsData;
 
@@ -465,6 +504,7 @@ async function loadTripDashboardStats() {
 
     } catch (err) {
         console.error('loadTripDashboardStats error:', err);
+        Swal.fire('โหลดรายการไม่สำเร็จ', err.message, 'error');
         document.getElementById('alert-zone').innerHTML = `<div class="text-red-500 text-sm">${err.message}</div>`;
         allTripsData = [];
         try { renderTripTable(); } catch (e) { console.error(e); }
@@ -569,7 +609,9 @@ function renderTripTable() {
 
     if (allTripsData.length > 0) {
         tbody.innerHTML = allTripsData.map(t => {
-            const fullName = `${t.core_personnel.prefix || ''}${t.core_personnel.first_name} ${t.core_personnel.last_name}`;
+            const fullName = t.core_personnel
+                ? `${t.core_personnel.prefix || ''}${t.core_personnel.first_name} ${t.core_personnel.last_name}`
+                : 'ไม่พบข้อมูลบุคลากร';
             const safeName = fullName.replace(/'/g, "\\'");
             const fmt = (iso) => { if (!iso) return '-'; const p = iso.split('-'); return `${p[2]}/${p[1]}/${parseInt(p[0]) + 543}`; };
 
@@ -969,7 +1011,7 @@ window.viewAdminTrip = function (id) {
                     <div class="flex items-center justify-between">
                         <span><i class="fas fa-crown text-amber-400 mr-1.5"></i>ผู้อำนวยการ</span>
                         ${t.status === 'อนุมัติ'
-            ? `<span class="text-emerald-600 font-bold"><i class="fas fa-check-double"></i> อนุมัติแล้ว${t.approved_date ? ' (' + fmt(t.approved_date) + ')' : ''}</span>`
+            ? `<span class="text-emerald-600 font-bold"><i class="fas fa-check-double"></i> อนุมัติแล้ว${t.approved_date ? ' (' + window.formatTripDateThai(t.approved_date) + ')' : ''}</span>`
             : (t.status === 'ไม่อนุมัติ'
                 ? `<span class="text-rose-600 font-bold"><i class="fas fa-times"></i> ไม่อนุมัติ</span>`
                 : `<span class="text-slate-400 font-bold">รออนุมัติ</span>`)}
